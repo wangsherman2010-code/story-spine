@@ -440,16 +440,21 @@ function bindInner(){
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
   const onMove=e=>{if(!lp)return;const t=e.touches[0];
     if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
-      if(lp.swipe||(view==="list"&&dx<-12&&Math.abs(dx)>Math.abs(dy)*1.5)){clearTimeout(lp.timer);if(e.cancelable)e.preventDefault();swipeMove(dx);return}
-      if(Math.hypot(dx,dy)>10)cancelLp();return}
+      if(lp.swipe){if(e.cancelable)e.preventDefault();swipeMove(dx);return}
+      if(Math.hypot(dx,dy)<=10)return;              /* still deciding: tiny jitter */
+      if(view==="list"&&dx<0&&Math.abs(dx)>Math.abs(dy)*1.2){clearTimeout(lp.timer);if(e.cancelable)e.preventDefault();swipeMove(dx);return}
+      cancelLp();return}                            /* mostly vertical or rightward: let the page scroll */
+    const ddx=t.clientX-lp.x,ddy=t.clientY-lp.y;if(Math.abs(ddy)>24)lp.vert=true;
+    if(view==="list"&&!lp.vert&&ddx<-30&&Math.abs(ddy)<Math.abs(ddx)*.5){e.preventDefault();toSwipe(ddx);return}   /* held, then slid left: delete gesture, not a drag */
     e.preventDefault();lp.cx=t.clientX;lp.cy=t.clientY;lp.ghost.style.transform=`translate(${lp.cx-lp.x}px,${lp.cy-lp.y}px) rotate(1.5deg) scale(1.03)`;findTarget()};
   const onEnd=e=>{if(!lp)return;if(lp.swipe){e.preventDefault();swipeEnd();return}if(!lp.active){cancelLp();return}
     e.preventDefault();const id=lp.id,tg=lp.target;endLift();if(tg)moveTo(id,tg.qid,tg.ref,tg.after)};
   const onCancel=()=>{if(lp){if(lp.swipe){lp.dx=0;swipeEnd()}else if(lp.active)endLift();else cancelLp()}};
   /* List view: slide a card left to delete it; let go past the threshold to delete, before it to cancel. */
+  const toSwipe=dx=>{cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.ghost=null;lp.el.classList.remove("dragging");document.body.classList.remove("lifting");clearMarks();lp.active=false;lp.target=null;swipeMove(dx)};
   const swipeMove=dx=>{const el=lp.el;
     if(!lp.swipe){lp.swipe=true;el.classList.add("swiping");const bg=document.createElement("div");bg.className="swipe-bg";bg.setAttribute("aria-hidden","true");bg.textContent="Delete";
-      bg.style.top=el.offsetTop+"px";bg.style.height=el.offsetHeight+"px";el.parentNode.insertBefore(bg,el);lp.bg=bg;lp.limit=Math.min(140,el.offsetWidth*.35)}
+      bg.style.top=el.offsetTop+"px";bg.style.height=el.offsetHeight+"px";el.parentNode.insertBefore(bg,el);lp.bg=bg;lp.limit=Math.min(110,el.offsetWidth*.3)}
     lp.dx=Math.min(0,dx);el.style.transform="translateX("+lp.dx+"px)";
     const armed=lp.dx<-lp.limit;if(armed!==lp.armed){lp.armed=armed;lp.bg.classList.toggle("armed",armed);if(armed)try{navigator.vibrate&&navigator.vibrate(10)}catch(err){}}};
   const swipeEnd=()=>{const s=lp;lp=null;clearTimeout(s.timer);const el=s.el;

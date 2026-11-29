@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="6"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="7"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -251,7 +251,7 @@ async function deletePlan(){
 /* ---------- app UI ---------- */
 /* About: version, what is new, and a manual update check. */
 let swReg=null,wantReload=false;
-const WHATS_NEW=["Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+const WHATS_NEW=["Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
 function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
 <p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
 <p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
