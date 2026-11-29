@@ -170,6 +170,11 @@ input,textarea{caret-color:var(--c,var(--accent))}
 .lift-ghost{position:fixed;margin:0;z-index:50;pointer-events:none;transform:rotate(1.5deg) scale(1.03);box-shadow:0 14px 32px rgba(0,0,0,.28);border-color:var(--c);transition:none}
 body.lifting{user-select:none;-webkit-user-select:none}
 .card{-webkit-touch-callout:none}
+.board-wrap.list .scenes{position:relative}
+.ol-card{touch-action:pan-y}
+.card.swiping{z-index:1}
+.swipe-bg{position:absolute;left:0;right:0;z-index:0;border-radius:6px;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;font-weight:600;font-size:13px;background:color-mix(in srgb,var(--warn) 16%,var(--card));color:var(--warn)}
+.swipe-bg.armed{background:var(--warn);color:var(--panel)}
 .card.drop-before::before,.card.drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--c);border-radius:2px}
 .card.drop-before::before{top:-5px}
 .card.drop-after::after{bottom:-5px}

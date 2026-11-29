@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="4"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="5"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -109,7 +109,7 @@ function fileMode(){
   applyView();
   let saveT=null;const keep=()=>{clearTimeout(saveT);saveT=null;LS.set(key,rec.state)};
   addEventListener("pagehide",()=>{if(saveT)keep()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&saveT)keep()});
-  E.mount($("#root"),st,{onChange(s){rec.state=s;clearTimeout(saveT);saveT=setTimeout(keep,400);$("#fm-status").textContent="Unsaved edits are kept in this browser. Save to keep them in a file."}});
+  E.mount($("#root"),st,{notify:toast,onChange(s){rec.state=s;clearTimeout(saveT);saveT=setTimeout(keep,400);$("#fm-status").textContent="Unsaved edits are kept in this browser. Save to keep them in a file."}});
   rec.state=E.getState();
   const save=async()=>{const ok=await saveFile(rec,true);if(ok===true){$("#fm-status").textContent="Saved to "+rec.fileName;toast("Saved to "+rec.fileName)}};
   document.addEventListener("click",e=>{if(e.target.closest('[data-sh="fm-save"]'))save()});
@@ -133,7 +133,7 @@ function newRec(st,extra){return Object.assign({id:st.id,state:st,dirty:true,rem
 
 function openPlan(id){
   flush();const r=Store.get(id);if(!r)return;cur=r;LS.set("spine.cur",id);
-  if(!mounted){E.mount($("#root"),r.state,{onChange:onEdit});mounted=true}else E.setState(r.state);
+  if(!mounted){E.mount($("#root"),r.state,{onChange:onEdit,notify:toast});mounted=true}else E.setState(r.state);
   r.state=E.getState();renderBar();renderLibrary();document.title=(r.state.film.title||"Untitled plan")+" · Story Spine"}
 function onEdit(st){cur.state=st;cur.dirty=true;if(cur.fileName)cur.fileDirty=true;persistSoon();scheduleSync(30000);renderBar();
   document.title=(st.film.title||"Untitled plan")+" · Story Spine"}

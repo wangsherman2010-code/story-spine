@@ -186,7 +186,7 @@ function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?"Tap a scene to edit it; press and hold a scene, then drag, to move it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one."
+  q(".view-hint").textContent=list?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one."
     :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
@@ -307,6 +307,10 @@ function moveTo(id,qid,refId,after){const f=find(id),tq=findSeq(qid);if(!f||!tq)
   const [s]=f.q.scenes.splice(f.i,1);let idx=tq.q.scenes.length;
   if(refId){const r=tq.q.scenes.findIndex(x=>x.id===refId);if(r>=0)idx=r+(after?1:0)}
   tq.q.scenes.splice(idx,0,s);changed(true)}
+/* Delete a scene and offer Undo in a note (opts.notify is the app's toast). */
+function deleteScene(id){const f=find(id);if(!f)return;const info=layout().scenes.get(id),label="Deleted scene "+info.num+" “"+(f.s.title||"Untitled scene")+"”";
+  const snap={qid:f.q.id,i:f.i,s:f.s};if(openId===id){openId=null;popHist()}f.q.scenes.splice(f.i,1);changed(true);
+  if(opts.notify)opts.notify(label,{label:"Undo",fn(){const tq=findSeq(snap.qid)||{q:S.blocks[0].sequences[0]};tq.q.scenes.splice(Math.min(snap.i,tq.q.scenes.length),0,snap.s);changed(true)}})}
 function moveStep(dir){const f=find(openId);if(!f)return;const seqs=allSeqs(),qi=seqs.indexOf(f.q);
   if(dir<0){if(f.i>0)f.q.scenes.splice(f.i-1,0,f.q.scenes.splice(f.i,1)[0]);else if(qi>0)seqs[qi-1].scenes.push(f.q.scenes.splice(f.i,1)[0]);else return}
   else{if(f.i<f.q.scenes.length-1)f.q.scenes.splice(f.i+1,0,f.q.scenes.splice(f.i,1)[0]);else if(qi<seqs.length-1)seqs[qi+1].scenes.unshift(f.q.scenes.splice(f.i,1)[0]);else return}
@@ -338,7 +342,7 @@ function onClick(e){
   else if(act==="del-seq")arm(a,()=>{const f=findSeq(a.dataset.q);if(openId&&f.q.scenes.some(s=>s.id===openId))openId=null;f.b.sequences.splice(f.b.sequences.indexOf(f.q),1);changed(true)});
   else if(act==="add-act"){const i=S.blocks.findIndex(b=>b.id===a.dataset.after);S.blocks.splice(i+1,0,{id:uid(),kind:"act",title:"",purpose:"",sequences:[newSeq()]});changed(true)}
   else if(act==="del-block")arm(a,()=>{const i=S.blocks.findIndex(b=>b.id===a.dataset.b);if(openId&&S.blocks[i].sequences.some(x=>x.scenes.some(s=>s.id===openId)))openId=null;S.blocks.splice(i,1);changed(true)});
-  else if(act==="del-scene")arm(a,()=>{const f=find(openId);if(f){f.q.scenes.splice(f.i,1);openId=null;popHist();changed(true)}});
+  else if(act==="del-scene")arm(a,()=>{deleteScene(openId)});
   else if(act==="move")moveStep(+a.dataset.dir);
   else if(act==="close")closeDrawer();
   else if(act==="media-on"){S.media=true;q("#f-media").checked=true;changed(true)}
@@ -435,11 +439,22 @@ function bindInner(){
   board.addEventListener("touchstart",e=>{if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip]"))return;
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
   const onMove=e=>{if(!lp)return;const t=e.touches[0];
-    if(!lp.active){if(Math.hypot(t.clientX-lp.x,t.clientY-lp.y)>10)cancelLp();return}
+    if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
+      if(lp.swipe||(view==="list"&&dx<-12&&Math.abs(dx)>Math.abs(dy)*1.5)){clearTimeout(lp.timer);if(e.cancelable)e.preventDefault();swipeMove(dx);return}
+      if(Math.hypot(dx,dy)>10)cancelLp();return}
     e.preventDefault();lp.cx=t.clientX;lp.cy=t.clientY;lp.ghost.style.transform=`translate(${lp.cx-lp.x}px,${lp.cy-lp.y}px) rotate(1.5deg) scale(1.03)`;findTarget()};
-  const onEnd=e=>{if(!lp)return;if(!lp.active){cancelLp();return}
+  const onEnd=e=>{if(!lp)return;if(lp.swipe){e.preventDefault();swipeEnd();return}if(!lp.active){cancelLp();return}
     e.preventDefault();const id=lp.id,tg=lp.target;endLift();if(tg)moveTo(id,tg.qid,tg.ref,tg.after)};
-  const onCancel=()=>{if(lp){if(lp.active)endLift();else cancelLp()}};
+  const onCancel=()=>{if(lp){if(lp.swipe){lp.dx=0;swipeEnd()}else if(lp.active)endLift();else cancelLp()}};
+  /* List view: slide a card left to delete it; let go past the threshold to delete, before it to cancel. */
+  const swipeMove=dx=>{const el=lp.el;
+    if(!lp.swipe){lp.swipe=true;el.classList.add("swiping");const bg=document.createElement("div");bg.className="swipe-bg";bg.setAttribute("aria-hidden","true");bg.textContent="Delete";
+      bg.style.top=el.offsetTop+"px";bg.style.height=el.offsetHeight+"px";el.parentNode.insertBefore(bg,el);lp.bg=bg;lp.limit=Math.min(140,el.offsetWidth*.35)}
+    lp.dx=Math.min(0,dx);el.style.transform="translateX("+lp.dx+"px)";
+    const armed=lp.dx<-lp.limit;if(armed!==lp.armed){lp.armed=armed;lp.bg.classList.toggle("armed",armed);if(armed)try{navigator.vibrate&&navigator.vibrate(10)}catch(err){}}};
+  const swipeEnd=()=>{const s=lp;lp=null;clearTimeout(s.timer);const el=s.el;
+    if(s.armed&&s.dx<-s.limit){el.style.transition="transform .16s ease-out,opacity .16s";el.style.transform="translateX(-105%)";el.style.opacity="0";setTimeout(()=>deleteScene(s.id),SMOOTH==="auto"?0:160)}
+    else{el.style.transition="transform .18s ease-out";el.style.transform="";setTimeout(()=>{el.classList.remove("swiping");el.style.transition="";if(s.bg)s.bg.remove()},200)}};
   if(docTouch){document.removeEventListener("touchmove",docTouch.m);document.removeEventListener("touchend",docTouch.e);document.removeEventListener("touchcancel",docTouch.c)}
   docTouch={m:onMove,e:onEnd,c:onCancel};
   document.addEventListener("touchmove",onMove,{passive:false});document.addEventListener("touchend",onEnd,{passive:false});document.addEventListener("touchcancel",onCancel);
