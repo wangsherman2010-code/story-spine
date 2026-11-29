@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="2"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="3"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';

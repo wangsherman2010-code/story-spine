@@ -164,6 +164,9 @@ input,textarea{caret-color:var(--c,var(--accent))}
 .card:hover{border-color:var(--c)}
 .card.sel{box-shadow:0 0 0 2px var(--c)}
 .card.dragging{opacity:.4}
+.lift-ghost{position:fixed;margin:0;z-index:50;pointer-events:none;transform:rotate(1.5deg) scale(1.03);box-shadow:0 14px 32px rgba(0,0,0,.28);border-color:var(--c);transition:none}
+body.lifting{user-select:none;-webkit-user-select:none}
+.card{-webkit-touch-callout:none}
 .card.drop-before::before,.card.drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--c);border-radius:2px}
 .card.drop-before::before{top:-5px}
 .card.drop-after::after{bottom:-5px}

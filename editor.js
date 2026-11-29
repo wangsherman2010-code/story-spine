@@ -7,6 +7,7 @@ const FT=["Interview (SOT)","B-roll","Observational","Archival","Drone","Graphic
 const AT=["Music","Ambience","SFX","Sync sound","Silence"];
 
 let S=null,root=null,opts={},openId=null,dragId=null,ro=null,query="";
+let docTouch=null;
 const TOUCH=window.matchMedia&&matchMedia("(hover:none)").matches;
 const SMOOTH=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
 let view=(()=>{try{const v=localStorage.getItem("spine.view");if(v==="list"||v==="wall")return v}catch(e){}return window.innerWidth<700?"list":"wall"})();
@@ -166,7 +167,7 @@ function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
   const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
   const h=!list&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
-  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h?` style="height:${h}px"`:""} tabindex="0" role="button"${list?"":' draggable="true"'} data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
+  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h?` style="height:${h}px"`:""} tabindex="0" role="button"${list||TOUCH?"":' draggable="true"'} data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
 <div class="card-top"><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span></div>
 <div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
 ${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}
@@ -185,8 +186,8 @@ function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?"Tap a scene to edit it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one."
-    :"Prologue, acts, sequences, scenes. Click a card to open it; drag cards to reorder; drag the right edge of a column or the bottom edge of a card to resize it.";
+  q(".view-hint").textContent=list?"Tap a scene to edit it; press and hold a scene, then drag, to move it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one."
+    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
     const I=L.blocks.get(b.id),isAct=b.kind==="act";
@@ -407,6 +408,40 @@ function bindInner(){
     const c=e.target.closest(".card");let ref=null,after=false;
     if(c){if(c.dataset.scene===dragId){dragId=null;clearMarks();return}const r=c.getBoundingClientRect();after=e.clientY>=r.top+r.height/2;ref=c.dataset.scene}
     const id=dragId;dragId=null;moveTo(id,z.dataset.drop,ref,after)});
+
+  /* Touch: press and hold a card (~0.4 s), then drag it before or after another card, or to the end of a sequence. */
+  let lp=null;
+  const cancelLp=()=>{if(lp){clearTimeout(lp.timer);lp=null}};
+  const findTarget=()=>{clearMarks();lp.target=null;
+    const under=document.elementFromPoint(lp.cx,lp.cy),z=under&&under.closest(".scenes");if(!z||!board.contains(z))return;
+    const c=under.closest(".card");
+    if(c&&c.dataset.scene!==lp.id){const r=c.getBoundingClientRect(),after=lp.cy>=r.top+r.height/2;c.classList.add(after?"drop-after":"drop-before");lp.target={qid:z.dataset.drop,ref:c.dataset.scene,after}}
+    else if(!c){z.classList.add("drop-end");lp.target={qid:z.dataset.drop,ref:null,after:false}}};
+  const tick=()=>{if(!lp||!lp.active)return;const wrap=q(".board-wrap"),E=64;let moved=false;
+    if(lp.cy<E){scrollBy(0,-14);moved=true}else if(lp.cy>innerHeight-E){scrollBy(0,14);moved=true}
+    if(view==="wall"){if(lp.cx<E){wrap.scrollLeft-=14;moved=true}else if(lp.cx>innerWidth-E){wrap.scrollLeft+=14;moved=true}}
+    if(moved)findTarget();lp.raf=requestAnimationFrame(tick)};
+  const lift=()=>{if(!lp)return;lp.active=true;const r=lp.el.getBoundingClientRect();
+    lp.offX=lp.x-r.left;lp.offY=lp.y-r.top;lp.cx=lp.x;lp.cy=lp.y;
+    const g=lp.el.cloneNode(true);g.classList.add("lift-ghost");g.classList.remove("sel","hit","dim");g.removeAttribute("id");g.setAttribute("aria-hidden","true");
+    g.style.cssText+=`;width:${r.width}px;height:${r.height}px;left:${r.left}px;top:${r.top}px;--c:${getComputedStyle(lp.el).getPropertyValue("--c")}`;
+    document.body.appendChild(g);lp.ghost=g;lp.el.classList.add("dragging");document.body.classList.add("lifting");
+    try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}
+    findTarget();lp.raf=requestAnimationFrame(tick)};
+  const endLift=()=>{if(!lp)return;cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.el.classList.remove("dragging");
+    document.body.classList.remove("lifting");clearMarks();lp=null};
+  board.addEventListener("touchstart",e=>{if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip]"))return;
+    const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
+  const onMove=e=>{if(!lp)return;const t=e.touches[0];
+    if(!lp.active){if(Math.hypot(t.clientX-lp.x,t.clientY-lp.y)>10)cancelLp();return}
+    e.preventDefault();lp.cx=t.clientX;lp.cy=t.clientY;lp.ghost.style.transform=`translate(${lp.cx-lp.x}px,${lp.cy-lp.y}px) rotate(1.5deg) scale(1.03)`;findTarget()};
+  const onEnd=e=>{if(!lp)return;if(!lp.active){cancelLp();return}
+    e.preventDefault();const id=lp.id,tg=lp.target;endLift();if(tg)moveTo(id,tg.qid,tg.ref,tg.after)};
+  const onCancel=()=>{if(lp){if(lp.active)endLift();else cancelLp()}};
+  if(docTouch){document.removeEventListener("touchmove",docTouch.m);document.removeEventListener("touchend",docTouch.e);document.removeEventListener("touchcancel",docTouch.c)}
+  docTouch={m:onMove,e:onEnd,c:onCancel};
+  document.addEventListener("touchmove",onMove,{passive:false});document.addEventListener("touchend",onEnd,{passive:false});document.addEventListener("touchcancel",onCancel);
+  board.addEventListener("contextmenu",e=>{if(e.target.closest(".card"))e.preventDefault()});
 }
 
 function mount(el,state,o){
