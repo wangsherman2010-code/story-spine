@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="5"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="6"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -103,7 +103,7 @@ function fileMode(){
   const key="spine.file."+st.id,draft=LS.get(key,null);let restored=false;
   if(draft&&(+draft.updatedAt||0)>st.updatedAt){st=E.normalize(draft);restored=true}
   const rec={id:st.id,state:st,fileName:null};
-  $("#bar").innerHTML=`<div class="appbar file-banner"><div class="appbar-in"><span class="brand">${LOGO}<span>Story Spine</span></span>
+  $("#bar").innerHTML=`<div class="appbar file-banner"><div class="appbar-in"><span class="brand">${LOGO}<span>Story Spine</span><small class="ver-badge" title="Story Spine version ${APP_VERSION}">v${APP_VERSION}</small></span>
 <span class="plan-name">Plan file</span><span class="hint" id="fm-status">${restored?"Showing edits you made earlier in this browser. Save a copy to keep them.":"Edits stay in this browser until you save a copy."}</span>
 <div class="bar-actions">${viewCtlHTML()}<button class="btn sm primary" data-sh="fm-save">${FS?"Save…":"Save a copy"}</button>${/^https:\/\//.test(APP_URL)?`<a class="btn sm" href="${esc(APP_URL)}" target="_blank" rel="noopener">Open the app</a>`:""}</div></div></div>`;
   applyView();
@@ -249,10 +249,25 @@ async function deletePlan(){
   if(ghReady())syncNow()}
 
 /* ---------- app UI ---------- */
+/* About: version, what is new, and a manual update check. */
+let swReg=null,wantReload=false;
+const WHATS_NEW=["Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
+<p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
+<p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
+<div class="modal-actions"><button class="btn" data-sh="check-update">Check for updates</button><button class="btn primary" data-sh="modal-close">Close</button></div>`)}
+async function checkUpdate(btn){const note=$("#upd-note"),say=(t,c)=>{if(note){note.textContent=t;note.className="note"+(c?" "+c:"")}};
+  if(!swReg){say("Updates come automatically when the app is opened from its web address.");return}
+  btn.disabled=true;say("Checking…");
+  try{await swReg.update();let w=swReg.waiting||swReg.installing;
+    if(w&&w.state!=="installed"&&w.state!=="activated")await new Promise(r=>{w.addEventListener("statechange",()=>{if(w.state==="installed"||w.state==="redundant")r()});setTimeout(r,8000)});
+    w=swReg.waiting;if(w){say("New version found. Reloading…","ok");wantReload=true;flush();w.postMessage("skip-waiting");setTimeout(()=>location.reload(),3000)}
+    else{say("You have the latest version ("+APP_VERSION+").","ok");btn.disabled=false}}
+  catch(e){say("Couldn't check right now. Are you online?","err");btn.disabled=false}}
 function renderBarShell(){
   $("#bar").innerHTML=`<div class="appbar"><div class="appbar-in">
 <button class="btn sm" data-sh="library" aria-label="Your plans">☰ Plans</button>
-<span class="brand">${LOGO}<span>Story Spine</span></span>
+<span class="brand">${LOGO}<span>Story Spine</span><small class="ver-badge" title="Story Spine version ${APP_VERSION}">v${APP_VERSION}</small></span>
 <span class="plan-name" id="plan-name"></span>
 <button class="sync-pill" id="sync-pill" data-sh="pill"><i></i><span></span></button>
 <div class="bar-actions">
@@ -271,6 +286,7 @@ function renderBarShell(){
       <button data-sh="copy-json">Copy plan as JSON</button>
       <hr>
       <button data-sh="settings">GitHub sync settings…</button>
+      <button data-sh="about">About Story Spine…</button>
       <button data-sh="delete" data-confirm="Click again to delete this plan">Delete this plan</button>
       <div class="menu-ver">Story Spine version ${APP_VERSION}</div>
     </div></div>
@@ -374,6 +390,8 @@ function appMode(){
     else if(act==="paste-json")jsonModal("paste");
     else if(act==="json-ok"){try{const st=parsePlanText($("#json-ta").value);if(Store.get(st.id))st.id=uid();st.updatedAt=Date.now();closeModal();createPlan(st);toast("Plan added.")}catch(err){toast("That text isn't a Story Spine plan. Check you pasted all of it.")}}
     else if(act==="settings"){toggleLibrary(false);settingsModal()}
+    else if(act==="about"){toggleLibrary(false);aboutModal()}
+    else if(act==="check-update")checkUpdate(a);
     else if(act==="gh-save")saveSettings();
     else if(act==="gh-off")arm(a,()=>{LS.del("spine.gh");closeModal();renderBar();toast("Sync is off on this device. Your plans stay here and on GitHub.")});
     else if(act==="modal-close")closeModal();
@@ -397,8 +415,9 @@ function appMode(){
   setTimeout(syncNow,600);
 
   if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1")){
-    let wantReload=false;
+    wantReload=false;
     navigator.serviceWorker.register("sw.js").then(reg=>{
+      swReg=reg;document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg.update().catch(()=>{})});
       const offer=w=>toast("A new version of Story Spine is ready.",{label:"Reload",fn:()=>{wantReload=true;flush();w.postMessage("skip-waiting")}});
       if(reg.waiting&&navigator.serviceWorker.controller)offer(reg.waiting);
       reg.addEventListener("updatefound",()=>{const w=reg.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)offer(w)})})}).catch(()=>{});
