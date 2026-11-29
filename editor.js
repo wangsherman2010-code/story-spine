@@ -197,7 +197,7 @@ function renderBoard(){
       h+=list?`<div class="ol-seq${M&&M.heads.has(qq.id)?" hit-h":""}">`
         :`<div class="seq${M&&M.heads.has(qq.id)?" hit-h":""}"${w?` style="width:${w}px"`:""}><span class="seq-grip" data-grip="seq" data-q="${qq.id}" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>`;
       if(isAct)h+=seqHead(b,qq,qi);
-      h+=`<div class="scenes" data-drop="${qq.id}">${qq.scenes.map(s=>cardHTML(s,L.scenes.get(s.id),M,list)).join("")}<button class="add-scene" data-act="add-scene" data-q="${qq.id}">+ Scene</button></div></div>`});
+      h+=`<div class="scenes" data-drop="${qq.id}">${qq.scenes.map(s=>cardHTML(s,L.scenes.get(s.id),M,list)).join("")}<div class="add-row"><button class="add-scene" data-act="add-scene" data-q="${qq.id}">+ Scene</button>${isAct?`<button class="add-scene add-seq-after" data-act="add-seq-after" data-q="${qq.id}" title="Add a new sequence right after this one">+ Sequence</button>`:""}</div></div></div>`});
     h+=`</div></section>`;
     const next=S.blocks[bi+1];
     if(isAct&&(!next||next.kind!=="act"))h+=`<button class="add-act" data-act="add-act" data-after="${b.id}">+ Act</button>`});
@@ -333,6 +333,8 @@ function onClick(e){
     const g=a.parentNode;g.innerHTML=segHTML(f.s.intensity);q(".d-int-v").textContent=f.s.intensity;changed();renderBoard()}
   else if(act==="dur"){const f=find(openId);if(!f)return;f.s.dur=+a.dataset.v;setDurUI(f.s);changed();renderBoard()}
   else if(act==="add-seq"){S.blocks.find(b=>b.id===a.dataset.b).sequences.push(newSeq());changed(true)}
+  else if(act==="add-seq-after"){const f=findSeq(a.dataset.q),n=newSeq();f.b.sequences.splice(f.b.sequences.indexOf(f.q)+1,0,n);changed(true);
+    const t=q("#qt-"+n.id);if(t){t.scrollIntoView({block:"center",inline:"center",behavior:SMOOTH});t.focus({preventScroll:true})}}
   else if(act==="del-seq")arm(a,()=>{const f=findSeq(a.dataset.q);if(openId&&f.q.scenes.some(s=>s.id===openId))openId=null;f.b.sequences.splice(f.b.sequences.indexOf(f.q),1);changed(true)});
   else if(act==="add-act"){const i=S.blocks.findIndex(b=>b.id===a.dataset.after);S.blocks.splice(i+1,0,{id:uid(),kind:"act",title:"",purpose:"",sequences:[newSeq()]});changed(true)}
   else if(act==="del-block")arm(a,()=>{const i=S.blocks.findIndex(b=>b.id===a.dataset.b);if(openId&&S.blocks[i].sequences.some(x=>x.scenes.some(s=>s.id===openId)))openId=null;S.blocks.splice(i,1);changed(true)});
