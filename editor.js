@@ -8,6 +8,8 @@ const AT=["Music","Ambience","SFX","Sync sound","Silence"];
 
 let S=null,root=null,opts={},openId=null,dragId=null,ro=null,query="";
 let docTouch=null;
+let lastTouch=0,ctx=null;
+let suppressClick=false;
 const TOUCH=window.matchMedia&&matchMedia("(hover:none)").matches;
 const SMOOTH=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
 let view=(()=>{try{const v=localStorage.getItem("spine.view");if(v==="list"||v==="wall")return v}catch(e){}return window.innerWidth<700?"list":"wall"})();
@@ -167,7 +169,7 @@ function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
   const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
   const h=!list&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
-  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h?` style="height:${h}px"`:""} tabindex="0" role="button"${list||TOUCH?"":' draggable="true"'} data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
+  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h?` style="height:${h}px"`:""} tabindex="0" role="button" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
 <div class="card-top"><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span></div>
 <div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
 ${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}
@@ -186,8 +188,8 @@ function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one."
-    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
+  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Click a scene to edit it; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
+    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
     const I=L.blocks.get(b.id),isAct=b.kind==="act";
@@ -307,6 +309,26 @@ function moveTo(id,qid,refId,after){const f=find(id),tq=findSeq(qid);if(!f||!tq)
   const [s]=f.q.scenes.splice(f.i,1);let idx=tq.q.scenes.length;
   if(refId){const r=tq.q.scenes.findIndex(x=>x.id===refId);if(r>=0)idx=r+(after?1:0)}
   tq.q.scenes.splice(idx,0,s);changed(true)}
+/* Right-click menu for a scene card: Edit / Delete. Closes on Esc, outside click, scroll or resize. */
+function closeCardMenu(refocus){if(!ctx)return;const {el,id,off}=ctx;ctx=null;off();el.remove();
+  if(refocus){const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.focus({preventScroll:true})}}
+function showCardMenu(id,x,y){closeCardMenu();const f=find(id);if(!f)return;const info=layout().scenes.get(id);
+  const m=document.createElement("div");m.className="ctx-menu";m.setAttribute("role","menu");m.setAttribute("aria-label","Scene "+info.num);
+  m.innerHTML=`<div class="ctx-h">${esc(info.num+" · "+(f.s.title||"Untitled scene"))}</div><button role="menuitem" data-ctx="edit">Edit scene<kbd>Enter</kbd></button><button role="menuitem" data-ctx="delete" class="danger">Delete scene<kbd>Del</kbd></button>`;
+  document.body.appendChild(m);const w=m.offsetWidth,h=m.offsetHeight;
+  m.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+"px";m.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+"px";
+  const items=[...m.querySelectorAll("[role=menuitem]")];
+  const onDown=e=>{if(!m.contains(e.target))closeCardMenu()},onKey=e=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeCardMenu(true)}
+    else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const i=items.indexOf(document.activeElement);items[(i+(e.key==="ArrowDown"?1:items.length-1))%items.length].focus()}
+    else if(e.key==="Tab")closeCardMenu()},onAway=()=>closeCardMenu();
+  m.addEventListener("click",e=>{const b=e.target.closest("[data-ctx]");if(!b)return;const act=b.dataset.ctx;closeCardMenu();
+    if(act==="edit")open(id,true,"#d-title");else deleteScene(id)});
+  document.addEventListener("pointerdown",onDown,true);document.addEventListener("keydown",onKey,true);
+  addEventListener("resize",onAway);addEventListener("scroll",onAway,true);addEventListener("blur",onAway);
+  ctx={el:m,id,off(){document.removeEventListener("pointerdown",onDown,true);document.removeEventListener("keydown",onKey,true);
+    removeEventListener("resize",onAway);removeEventListener("scroll",onAway,true);removeEventListener("blur",onAway)}};
+  items[0].focus({preventScroll:true})}
 /* Delete a scene and offer Undo in a note (opts.notify is the app's toast). */
 function deleteScene(id){const f=find(id);if(!f)return;const info=layout().scenes.get(id),label="Deleted scene "+info.num+" “"+(f.s.title||"Untitled scene")+"”";
   const snap={qid:f.q.id,i:f.i,s:f.s};if(openId===id){openId=null;popHist()}f.q.scenes.splice(f.i,1);changed(true);
@@ -323,6 +345,7 @@ function growAll(r){r.querySelectorAll("textarea.auto").forEach(grow)}
 
 /* ---------- events ---------- */
 function onClick(e){
+  if(suppressClick){suppressClick=false;return}
   if(e.target.closest("[data-grip]"))return;
   const dot=e.target.closest(".dot");if(dot){open(dot.dataset.scene,true);return}
   const res=e.target.closest(".res");if(res){openResult(res);return}
@@ -432,11 +455,11 @@ function bindInner(){
     const g=lp.el.cloneNode(true);g.classList.add("lift-ghost");g.classList.remove("sel","hit","dim");g.removeAttribute("id");g.setAttribute("aria-hidden","true");
     g.style.cssText+=`;width:${r.width}px;height:${r.height}px;left:${r.left}px;top:${r.top}px;--c:${getComputedStyle(lp.el).getPropertyValue("--c")}`;
     document.body.appendChild(g);lp.ghost=g;lp.el.classList.add("dragging");document.body.classList.add("lifting");
-    try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}
+    if(!lp.mouse)try{navigator.vibrate&&navigator.vibrate(12)}catch(err){}
     findTarget();lp.raf=requestAnimationFrame(tick)};
   const endLift=()=>{if(!lp)return;cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.el.classList.remove("dragging");
     document.body.classList.remove("lifting");clearMarks();lp=null};
-  board.addEventListener("touchstart",e=>{if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip]"))return;
+  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip]"))return;
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
   const onMove=e=>{if(!lp)return;const t=e.touches[0];
     if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
@@ -460,10 +483,25 @@ function bindInner(){
   const swipeEnd=()=>{const s=lp;lp=null;clearTimeout(s.timer);const el=s.el;
     if(s.armed&&s.dx<-s.limit){el.style.transition="transform .16s ease-out,opacity .16s";el.style.transform="translateX(-105%)";el.style.opacity="0";setTimeout(()=>deleteScene(s.id),SMOOTH==="auto"?0:160)}
     else{el.style.transition="transform .18s ease-out";el.style.transform="";setTimeout(()=>{el.classList.remove("swiping");el.style.transition="";if(s.bg)s.bg.remove()},200)}};
-  if(docTouch){document.removeEventListener("touchmove",docTouch.m);document.removeEventListener("touchend",docTouch.e);document.removeEventListener("touchcancel",docTouch.c)}
-  docTouch={m:onMove,e:onEnd,c:onCancel};
+  /* Mouse: press on a card and move it (6 px) to lift it; it follows the pointer; release to drop, Esc to cancel. */
+  board.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse"||e.button!==0||lp)return;const c=e.target.closest(".card");
+    if(!c||e.target.closest("[data-grip],button,input,textarea,select"))return;lp={id:c.dataset.scene,el:c,x:e.clientX,y:e.clientY,active:false,mouse:true}});
+  const onPMove=e=>{if(!lp||!lp.mouse)return;
+    if(!lp.active){if(Math.hypot(e.clientX-lp.x,e.clientY-lp.y)<6)return;lift();try{getSelection().removeAllRanges()}catch(err){}}
+    lp.cx=e.clientX;lp.cy=e.clientY;lp.ghost.style.transform=`translate(${lp.cx-lp.x}px,${lp.cy-lp.y}px) rotate(1.5deg) scale(1.03)`;findTarget()};
+  const onPUp=e=>{if(!lp||!lp.mouse)return;if(!lp.active){lp=null;return}const id=lp.id,tg=lp.target;endLift();
+    suppressClick=true;setTimeout(()=>{suppressClick=false},0);if(tg)moveTo(id,tg.qid,tg.ref,tg.after)};
+  const onPKey=e=>{if(e.key==="Escape"&&lp&&lp.mouse){e.preventDefault();e.stopPropagation();if(lp.active)endLift();else lp=null}};
+  if(docTouch){document.removeEventListener("touchmove",docTouch.m);document.removeEventListener("touchend",docTouch.e);document.removeEventListener("touchcancel",docTouch.c);
+    document.removeEventListener("pointermove",docTouch.pm);document.removeEventListener("pointerup",docTouch.pu);document.removeEventListener("keydown",docTouch.pk,true)}
+  docTouch={m:onMove,e:onEnd,c:onCancel,pm:onPMove,pu:onPUp,pk:onPKey};
   document.addEventListener("touchmove",onMove,{passive:false});document.addEventListener("touchend",onEnd,{passive:false});document.addEventListener("touchcancel",onCancel);
-  board.addEventListener("contextmenu",e=>{if(e.target.closest(".card"))e.preventDefault()});
+  document.addEventListener("pointermove",onPMove);document.addEventListener("pointerup",onPUp);document.addEventListener("keydown",onPKey,true);
+  /* Right-click (or the Menu key) on a card: Edit / Delete. Touch long-presses only suppress the browser menu. */
+  board.addEventListener("contextmenu",e=>{const c=e.target.closest(".card");if(!c)return;e.preventDefault();
+    if(TOUCH||lp||Date.now()-lastTouch<1500)return;
+    let x=e.clientX,y=e.clientY;if(!x&&!y){const r=c.getBoundingClientRect();x=r.left+24;y=r.top+24}
+    showCardMenu(c.dataset.scene,x,y)});
 }
 
 function mount(el,state,o){
@@ -472,7 +510,7 @@ function mount(el,state,o){
     if(((e.ctrlKey||e.metaKey)&&(k==="f"||k==="k"))||(k==="/"&&!typing&&!e.ctrlKey&&!e.metaKey)){
       const i=root&&root.querySelector("#f-search");if(i){e.preventDefault();i.focus();i.select()}}});
   if(root!==el){el.addEventListener("click",onClick);
-    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();open(c.dataset.scene,c.classList.contains("dot"))}})}
+    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&c.classList.contains("card")&&e.target===c&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();deleteScene(c.dataset.scene);return}if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();open(c.dataset.scene,c.classList.contains("dot"))}})}
   root=el;opts=o||{};S=normalize(state);openId=null;renderShell()}
 function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";renderShell()}
 function getState(){return S}
