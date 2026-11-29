@@ -8,6 +8,7 @@ const AT=["Music","Ambience","SFX","Sync sound","Silence"];
 
 let S=null,root=null,opts={},openId=null,dragId=null,ro=null,query="";
 const TOUCH=window.matchMedia&&matchMedia("(hover:none)").matches;
+const SMOOTH=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
 let view=(()=>{try{const v=localStorage.getItem("spine.view");if(v==="list"||v==="wall")return v}catch(e){}return window.innerWidth<700?"list":"wall"})();
 const DURQ=[[15,"15s"],[30,"30s"],[60,"1m"],[90,"1:30"],[120,"2m"],[180,"3m"],[300,"5m"]];
 const q=s=>root.querySelector(s);
@@ -88,10 +89,10 @@ function findSeq(id){for(const b of S.blocks){const qq=b.sequences.find(x=>x.id=
 
 /* ---------- render ---------- */
 function renderShell(){
-  root.innerHTML=`<div class="wrap">
+  root.innerHTML=`<main class="wrap">
 <header class="top">
   <div class="top-main">
-    <div class="eyebrow">Documentary story spine</div>
+    <h1 class="sr-only" id="doc-h1">${esc(S.film.title||"Untitled plan")}</h1>
     <input class="ghost h-title" id="f-title" value="${esc(S.film.title)}" placeholder="Working title" aria-label="Film title">
     <textarea class="ghost h-log auto" id="f-logline" rows="1" placeholder="Logline: who we follow, what they want, what stands in the way" aria-label="Logline">${esc(S.film.logline)}</textarea>
     <div class="h-meta">
@@ -117,8 +118,8 @@ function renderShell(){
   <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><p class="hint view-hint"></p></div>
   <div class="board-wrap"><div class="board"></div></div>
 </section>
-</div>
-<aside class="drawer" hidden aria-label="Scene editor"></aside>`;
+</main>
+<aside class="drawer" hidden role="dialog" aria-label="Scene editor"></aside>`;
   renderBanner();renderBoard();renderArc();renderDrawer();renderResults();updateRuntime();growAll(root);
   if(ro)ro.disconnect();ro=new ResizeObserver(()=>{renderArc();growAll(root)});ro.observe(q(".arc"));
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>root&&growAll(root));
@@ -157,7 +158,7 @@ function renderResults(){
 function openResult(btn){const id=btn.dataset.id;
   if(btn.dataset.res==="scene"){open(id,true);return}
   const el=root.querySelector(btn.dataset.res==="block"?"#bt-"+id:"#qt-"+id);
-  if(el){el.scrollIntoView({block:"center",inline:"center",behavior:"smooth"});el.focus({preventScroll:true})}}
+  if(el){el.scrollIntoView({block:"center",inline:"center",behavior:SMOOTH});el.focus({preventScroll:true})}}
 
 function renderBanner(){q(".banner-slot").innerHTML=S.example?`<div class="banner"><b>Example</b><span>“The Last Crossing” is sample content showing how the spine fills in. Edit it, or start a new plan from the menu.</span><button class="btn sm" data-act="dismiss-example">Hide this note</button></div>`:""}
 
@@ -237,7 +238,7 @@ function renderArc(){
     const M=matches();
     pts.forEach(([x,y,i])=>{const sel=i.s.id===openId,on=M&&M.ids.has(i.s.id),off=M&&!on;
       if(on)g+=`<circle cx="${x}" cy="${y}" r="10" fill="none" style="stroke:var(--ink)" stroke-width="1.5"/>`;
-      g+=`<circle class="dot" data-scene="${i.s.id}" cx="${x}" cy="${y}" r="${sel?8:5.5}" style="fill:${i.color};stroke:var(--panel)" stroke-width="2"${off?' opacity=".2"':""}><title>${esc(i.num+"  "+(i.s.title||"Untitled scene")+"  ·  intensity "+i.s.intensity+"/10  ·  "+fmtDur(i.s.dur))}</title></circle>`})}
+      g+=`<circle class="dot" data-scene="${i.s.id}" tabindex="0" role="button" aria-label="${esc("Scene "+i.num+": "+(i.s.title||"Untitled scene")+", intensity "+i.s.intensity)}" cx="${x}" cy="${y}" r="${sel?8:5.5}" style="fill:${i.color};stroke:var(--panel)" stroke-width="2"${off?' opacity=".2"':""}><title>${esc(i.num+"  "+(i.s.title||"Untitled scene")+"  ·  intensity "+i.s.intensity+"/10  ·  "+fmtDur(i.s.dur))}</title></circle>`})}
   else g+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" style="fill:var(--muted)">Add a scene to start drawing the arc</text>`;
   el.innerHTML=`<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Story arc: scene intensity over running time">${g}</svg>`}
 
@@ -256,7 +257,7 @@ function renderDrawer(focusSel){
   if(!f){openId=null;d.hidden=true;d.innerHTML="";return}
   const s=f.s,L=layout(),info=L.scenes.get(s.id),idx=L.list.indexOf(info),n=L.list.length;
   d.style.setProperty("--c",info.color);d.hidden=false;
-  d.innerHTML=`<div class="dr-h"><div><div class="dr-tag">${info.blockLabel}${info.seqLabel?" · "+info.seqLabel:""} · Scene ${info.num}</div><div class="tc d-tc">${fmtTC(info.start)} – ${fmtTC(info.start+(s.dur||0))}</div></div><button class="x big" data-act="close" aria-label="Close editor">×</button></div>
+  d.innerHTML=`<div class="dr-h"><div><div class="dr-tag" id="dr-tag" tabindex="-1">${info.blockLabel}${info.seqLabel?" · "+info.seqLabel:""} · Scene ${info.num}</div><div class="tc d-tc">${fmtTC(info.start)} – ${fmtTC(info.start+(s.dur||0))}</div></div><button class="x big" data-act="close" aria-label="Close editor">×</button></div>
 <div class="dr-body">
 <label class="fld"><span>Scene title</span><input class="d-title" id="d-title" data-f="title" value="${esc(s.title)}" placeholder="Name the scene" enterkeyhint="next" autocapitalize="sentences"></label>
 <label class="fld"><span>What happens</span><textarea id="d-summary" data-f="summary" rows="3" class="auto" placeholder="What the audience sees and learns" autocapitalize="sentences">${esc(s.summary)}</textarea></label>
@@ -270,14 +271,18 @@ ${S.media?mediaHTML(s):`<div class="media-off"><p>Footage, audio and voice-over 
 </div>
 <nav class="dr-nav" aria-label="Go card by card"><button class="btn" data-act="nav" data-dir="-1"${idx<=0?" disabled":""} aria-label="Previous scene">‹ Prev</button><span class="dr-pos">${idx+1} / ${n}</span><button class="btn" data-act="nav" data-dir="1"${idx>=n-1?" disabled":""} aria-label="Next scene">Next ›</button><button class="btn primary" data-act="add-after" title="Add a new scene right after this one">+ Scene</button></nav>`;
   growAll(d);
-  if(focusSel){const el=d.querySelector(focusSel);if(el)el.focus()}}
+  if(focusSel){const el=d.querySelector(focusSel);if(el)el.focus({preventScroll:focusSel==="#dr-tag"})}}
 
 /* ---------- changes ---------- */
-function changed(structural){
+function changed(structural,noArc){
   S.updatedAt=Date.now();
   if(structural){renderBoard();renderDrawer()}
-  renderArc();updateRuntime();if(query)renderResults();
+  if(!noArc)renderArc();updateRuntime();if(query)renderResults();
   if(opts.onChange)opts.onChange(S)}
+/* Typing in the editor only changes one card, so redraw just that card (the whole wall when a search is active). */
+function refreshCard(id){if(query){renderBoard();return}
+  const el=root.querySelector(`.card[data-scene="${id}"]`),f=find(id);if(!el||!f){renderBoard();return}
+  const tmp=document.createElement("div");tmp.innerHTML=cardHTML(f.s,layout().scenes.get(id),null,view==="list");el.replaceWith(tmp.firstElementChild)}
 function updateRuntime(){const L=layout(),tg=(+S.film.target||0)*60,diff=L.total-tg;
   q(".runtime").innerHTML=`Running time ${fmtDur(L.total)}${tg?` · ${diff>0?`<span class="over">${fmtDur(diff)} over</span>`:`${fmtDur(-diff)} under`}`:""} · ${L.list.length} scenes`}
 /* Phone Back button closes the editor instead of leaving the app. */
@@ -285,14 +290,17 @@ let histPushed=false;
 try{if(history.state&&history.state.spineDrawer)history.replaceState(null,"")}catch(e){}
 function pushHist(){if(histPushed)return;try{history.pushState({spineDrawer:1},"");histPushed=true}catch(e){}}
 function popHist(){if(!histPushed)return;histPushed=false;try{if(history.state&&history.state.spineDrawer)history.back()}catch(e){}}
-window.addEventListener("popstate",()=>{if(histPushed){histPushed=false;if(openId){openId=null;renderDrawer();renderBoard();renderArc()}}});
+window.addEventListener("popstate",()=>{if(histPushed){histPushed=false;if(openId)shut()}});
+/* Close the editor and give focus back to the card it was editing. */
+function shut(){const id=openId;openId=null;renderDrawer();renderBoard();renderArc();
+  const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.focus({preventScroll:true})}
 function open(id,scroll,focus){const was=openId;openId=id;if(!was)pushHist();renderBoard();renderArc();
-  renderDrawer(focus||(TOUCH?null:"#d-title"));
-  if(scroll){const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"})}}
+  renderDrawer(focus||(TOUCH?"#dr-tag":"#d-title"));
+  if(scroll){const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.scrollIntoView({block:"nearest",inline:"center",behavior:SMOOTH})}}
 function navStep(dir){const L=layout().list,i=L.findIndex(x=>x.s.id===openId),n=L[i+dir];if(n)open(n.s.id,true)}
 function addAfter(){const f=find(openId);if(!f)return;const s=newScene();f.q.scenes.splice(f.i+1,0,s);openId=s.id;changed(true);
   const t=q("#d-title");if(t)t.focus();const c=root.querySelector(`.card[data-scene="${s.id}"]`);if(c)c.scrollIntoView({block:"nearest",inline:"center"})}
-function closeDrawer(){if(!openId)return false;openId=null;popHist();renderDrawer();renderBoard();renderArc();return true}
+function closeDrawer(){if(!openId)return false;popHist();shut();return true}
 function allSeqs(){const out=[];S.blocks.forEach(b=>b.sequences.forEach(x=>out.push(x)));return out}
 function moveTo(id,qid,refId,after){const f=find(id),tq=findSeq(qid);if(!f||!tq)return;
   const [s]=f.q.scenes.splice(f.i,1);let idx=tq.q.scenes.length;
@@ -346,7 +354,7 @@ function bindInner(){
     if(e.key==="Enter"){const first=q(".res");if(first){e.preventDefault();openResult(first)}}
     else if(e.key==="Escape"&&search.value){e.preventDefault();e.stopPropagation();search.value="";query="";renderResults();renderBoard();renderArc()}});
   q(".top").addEventListener("input",e=>{const t=e.target;
-    if(t.id==="f-title")S.film.title=t.value;else if(t.id==="f-logline"){S.film.logline=t.value;grow(t)}
+    if(t.id==="f-title"){S.film.title=t.value;q("#doc-h1").textContent=t.value||"Untitled plan"}else if(t.id==="f-logline"){S.film.logline=t.value;grow(t)}
     else if(t.id==="f-director")S.film.director=t.value;
     else if(t.id==="f-target"){const v=parseInt(t.value,10);S.film.target=isNaN(v)?0:Math.max(0,v)}
     else return;
@@ -356,13 +364,14 @@ function bindInner(){
     if(t.dataset.b)S.blocks.find(b=>b.id===t.dataset.b)[k]=t.value;else if(t.dataset.q)findSeq(t.dataset.q).q[k]=t.value;
     if(t.tagName==="TEXTAREA")grow(t);changed()});
   drawer.addEventListener("input",e=>{const t=e.target,f=find(openId);if(!f)return;const s=f.s,row=t.closest(".mi");
-    if(row){s[row.dataset.list][+row.dataset.i][t.dataset.k]=t.value;changed();renderBoard();return}
+    if(row){s[row.dataset.list][+row.dataset.i][t.dataset.k]=t.value;changed(false,true);if(query)renderBoard();return}
     const k=t.dataset.f;if(!k)return;
     if(k==="dur"){const v=parseDur(t.value);t.classList.toggle("bad",v===null);if(v===null)return;s.dur=v;setDurUI(s)}
     else s[k]=t.value;
     const vs=drawer.querySelector(".vo-slot");if(vs&&(k==="vo"||k==="dur"))vs.innerHTML=voMeta(s);
     if(t.tagName==="TEXTAREA")grow(t);
-    changed();renderBoard()});
+    if(k==="dur"){changed();renderBoard()}         /* length shifts every later timecode */
+    else{changed(false,k!=="title");refreshCard(s.id)}});
   drawer.addEventListener("change",e=>{if(e.target.id==="d-dur"){const f=find(openId);if(f){e.target.value=fmtDur(f.s.dur);e.target.classList.remove("bad")}}});
   /* Enter on a one-line field moves to the next field, like a phone form. */
   drawer.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.isComposing)return;const nx={"d-title":"#d-summary","d-location":"#d-dur"}[e.target.id];
@@ -406,7 +415,7 @@ function mount(el,state,o){
     if(((e.ctrlKey||e.metaKey)&&(k==="f"||k==="k"))||(k==="/"&&!typing&&!e.ctrlKey&&!e.metaKey)){
       const i=root&&root.querySelector("#f-search");if(i){e.preventDefault();i.focus();i.select()}}});
   if(root!==el){el.addEventListener("click",onClick);
-    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card");if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();open(c.dataset.scene)}})}
+    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();open(c.dataset.scene,c.classList.contains("dot"))}})}
   root=el;opts=o||{};S=normalize(state);openId=null;renderShell()}
 function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";renderShell()}
 function getState(){return S}
