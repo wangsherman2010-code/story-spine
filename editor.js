@@ -6,13 +6,14 @@ const ACTC=["a1","a2","a3","a4"];
 const FT=["Interview (SOT)","B-roll","Observational","Archival","Drone","Graphics"];
 const AT=["Music","Ambience","SFX","Sync sound","Silence"];
 
-let S=null,root=null,opts={},openId=null,dragId=null,ro=null,query="";
+let S=null,root=null,opts={},openId=null,dragId=null,ro=null,io=null,query="";
 let docTouch=null;
 let lastTouch=0,ctx=null;
 let suppressClick=false;
 const TOUCH=window.matchMedia&&matchMedia("(hover:none)").matches;
 const SMOOTH=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
 let view=(()=>{try{const v=localStorage.getItem("spine.view");if(v==="list"||v==="wall")return v}catch(e){}return window.innerWidth<700?"list":"wall"})();
+let arcCollapsed=(()=>{try{return localStorage.getItem("spine.arcCollapsed")==="1"}catch(e){return false}})();
 const DURQ=[[15,"15s"],[30,"30s"],[60,"1m"],[90,"1:30"],[120,"2m"],[180,"3m"],[300,"5m"]];
 const q=s=>root.querySelector(s);
 
@@ -99,32 +100,42 @@ function renderShell(){
     <input class="ghost h-title" id="f-title" value="${esc(S.film.title)}" placeholder="Working title" aria-label="Film title">
     <textarea class="ghost h-log auto" id="f-logline" rows="1" placeholder="Logline: who we follow, what they want, what stands in the way" aria-label="Logline">${esc(S.film.logline)}</textarea>
     <div class="h-meta">
-      <label>Director <input class="ghost f-director" id="f-director" value="${esc(S.film.director)}" placeholder="Name"></label>
-      <label>Target <input class="ghost f-target" id="f-target" value="${esc(S.film.target)}" inputmode="numeric"> min</label>
-      <span class="runtime"></span>
+      <label class="meta-chip">Director <input class="ghost f-director" id="f-director" value="${esc(S.film.director)}" placeholder="Name"></label>
+      <label class="meta-chip">Target <input class="ghost f-target" id="f-target" value="${esc(S.film.target)}" inputmode="numeric"> min</label>
+      <span class="meta-chip runtime"></span>
     </div>
   </div>
   <label class="switch" for="f-media"><input type="checkbox" id="f-media"${S.media?" checked":""}><span>Production layer</span><small>footage · audio · VO</small></label>
 </header>
 <div class="banner-slot"></div>
-<div class="search" role="search">
-  <div class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    <input id="f-search" type="search" value="${esc(query)}" placeholder="Search scenes, notes, footage, audio, VO…" autocomplete="off" spellcheck="false" aria-label="Search this plan">
-    <span class="search-count" aria-live="polite"></span><kbd class="search-key">Ctrl F</kbd></div>
-  <div class="results" hidden></div>
-</div>
-<section>
-  <div class="panel-h"><h2>Story arc</h2><p class="hint">Each dot is a scene, placed by running time and raised by intensity. Click a dot to edit that scene.</p></div>
-  <div class="arc-box"><div class="arc"></div></div>
+<section class="arc-section">
+  <div class="panel-h"><h2>Story arc</h2><p class="hint">Click a dot to inspect a scene, or tap an act pill to jump.</p><span class="sp"></span><button class="btn sm" data-act="toggle-arc" aria-expanded="${!arcCollapsed}">${arcCollapsed?"Show arc":"Hide arc"}</button></div>
+  <div class="arc-box"${arcCollapsed?" hidden":""}><div class="arc-pills" role="navigation" aria-label="Jump to act"></div><div class="arc"></div></div>
 </section>
 <section>
-  <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><p class="hint view-hint"></p></div>
-  <div class="board-wrap"><div class="board"></div></div>
+  <div class="struct-bar">
+    <h2>Structure</h2>
+    <div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div>
+    <div class="search" role="search">
+      <div class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="f-search" type="search" value="${esc(query)}" placeholder="Search scenes, notes, footage, audio, VO…" autocomplete="off" spellcheck="false" aria-label="Search this plan">
+        <span class="search-count" aria-live="polite"></span><kbd class="search-key">Ctrl F</kbd></div>
+    </div>
+  </div>
+  <div class="results" hidden></div>
+  <p class="view-hint"></p>
+  <div class="board-shell"><div class="board-wrap"><div class="board"></div></div></div>
 </section>
 </main>
+<div class="drawer-scrim" hidden data-act="close"></div>
 <aside class="drawer" hidden role="dialog" aria-label="Scene editor"></aside>`;
   renderBanner();renderBoard();renderArc();renderDrawer();renderResults();updateRuntime();growAll(root);
-  if(ro)ro.disconnect();ro=new ResizeObserver(()=>{renderArc();growAll(root)});ro.observe(q(".arc"));
+  if(ro)ro.disconnect();ro=new ResizeObserver(()=>{if(!arcCollapsed)renderArc();growAll(root);updateScrollFade()});ro.observe(q(".arc-section"));
+  if(io)io.disconnect();
+  if("IntersectionObserver" in window){
+    const ti=q("#f-title");
+    io=new IntersectionObserver(es=>{const bar=document.querySelector(".appbar");if(bar)bar.classList.toggle("scrolled",!es[0].isIntersecting)},{threshold:0});
+    if(ti)io.observe(ti)}
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>root&&growAll(root));
   bindInner()}
 
@@ -167,33 +178,42 @@ function renderBanner(){q(".banner-slot").innerHTML=S.example?`<div class="banne
 
 function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
-  const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
+  let media="";
+  if(S.media){
+    const ch=[];
+    if(s.footage.length)ch.push(`<span class="chip">${s.footage.length} footage</span>`);
+    if(s.audio.length)ch.push(`<span class="chip">${s.audio.length} audio</span>`);
+    if(s.vo.trim())ch.push(`<span class="chip">VO</span>`);
+    if(ch.length)media=`<div class="chips">${ch.join("")}</div>`;
+  }
   const h=!list&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
   return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h?` style="height:${h}px"`:""} tabindex="0" role="button" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
 <div class="card-top"><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span></div>
 <div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
 ${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}
-<div class="card-foot"><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="dur">${fmtDur(s.dur)}</span></div>${media}</article>`}
+<div class="card-foot"><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="int-v">${s.intensity}/10</span><span class="dur">${fmtDur(s.dur)}</span></div>${media}</article>`}
 
 function blockHead(b,I,acts){const isAct=b.kind==="act";
-  return `<header class="blk-h"><div class="blk-tag"><span class="blk-name">${I.label}</span><span class="tc">${fmtTC(I.start)}–${fmtTC(I.end)}</span></div>
+  return `<header class="blk-h"><div class="blk-tag"><span class="blk-name">${I.label}</span><span class="tc">${fmtTC(I.start)}–${fmtTC(I.end)}</span>${isAct?`<span class="blk-tag-btns"><button class="blk-add-seq" data-act="add-seq" data-b="${b.id}" title="Add a sequence to ${I.label}">+ Seq</button>${acts>1?`<button class="kebab" data-act="blk-menu" data-b="${b.id}" aria-label="${I.label} options" title="Act options">⋯</button>`:""}</span>`:""}</div>
 <input class="ghost blk-title" id="bt-${b.id}" data-b="${b.id}" data-f="title" value="${esc(b.title)}" placeholder="${isAct?"Act title":"Title"}" aria-label="${I.label} title" enterkeyhint="next">
-<textarea class="ghost blk-purpose auto" id="bp-${b.id}" data-b="${b.id}" data-f="purpose" rows="1" placeholder="${isAct?"What this act does for the story":"What this moment does"}" aria-label="${I.label} purpose">${esc(b.purpose)}</textarea>
-<div class="blk-actions">${isAct?`<button class="btn sm" data-act="add-seq" data-b="${b.id}">+ Sequence</button>`:""}${isAct&&acts>1?`<button class="btn sm danger" data-act="del-block" data-b="${b.id}" data-confirm="Click again to delete">Delete act</button>`:""}</div></header>`}
+<textarea class="ghost blk-purpose auto" id="bp-${b.id}" data-b="${b.id}" data-f="purpose" rows="1" placeholder="${isAct?"What this act does for the story":"What this moment does"}" aria-label="${I.label} purpose">${esc(b.purpose)}</textarea></header>`}
 function seqHead(b,qq,qi){
   return `<div class="seq-h"><div class="seq-tag"><span>Sequence ${qi+1}</span>${b.sequences.length>1?`<button class="x" data-act="del-seq" data-q="${qq.id}" data-confirm="Delete?" aria-label="Delete sequence">×</button>`:""}</div>
 <input class="ghost seq-title" id="qt-${qq.id}" data-q="${qq.id}" data-f="title" value="${esc(qq.title)}" placeholder="Sequence title" aria-label="Sequence title" enterkeyhint="next">
 <textarea class="ghost seq-sum auto" id="qs-${qq.id}" data-q="${qq.id}" data-f="summary" rows="1" placeholder="What happens across these scenes" aria-label="Sequence summary">${esc(qq.summary)}</textarea></div>`}
+function updateScrollFade(){
+  const sh=root&&q(".board-shell"),wrap=root&&q(".board-wrap");if(!sh||!wrap)return;
+  sh.classList.toggle("fade-r",view!=="list"&&wrap.scrollWidth-wrap.clientWidth-wrap.scrollLeft>8)}
 function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Click a scene to edit it; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
-    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
+  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit; hold and drag to move; slide left to delete.":"Click a scene to edit; drag to move; right-click for menu.")
+    :(TOUCH?"Tap a card to open; hold and drag to move; drag column or card edges to resize.":"Click a card to inspect; drag to reorder; right-click for menu; drag column or card edges to resize.");
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
     const I=L.blocks.get(b.id),isAct=b.kind==="act";
-    h+=`<section class="blk ${b.kind}${list?" ol":""}${M&&M.heads.has(b.id)?" hit-h":""}" style="--c:${I.color}">${blockHead(b,I,acts)}<div class="${list?"ol-body":"seqs"}">`;
+    h+=`<section id="blk-${b.id}" class="blk ${b.kind}${list?" ol":""}${M&&M.heads.has(b.id)?" hit-h":""}" style="--c:${I.color}">${blockHead(b,I,acts)}<div class="${list?"ol-body":"seqs"}">`;
     b.sequences.forEach((qq,qi)=>{
       const w=!list&&+qq.w>0?Math.min(640,Math.max(180,+qq.w)):0;
       h+=list?`<div class="ol-seq${M&&M.heads.has(qq.id)?" hit-h":""}">`
@@ -203,16 +223,31 @@ function renderBoard(){
     h+=`</div></section>`;
     const next=S.blocks[bi+1];
     if(isAct&&(!next||next.kind!=="act"))h+=`<button class="add-act" data-act="add-act" data-after="${b.id}">+ Act</button>`});
-  q(".board").innerHTML=h;if(!list)wrap.scrollLeft=sl;growAll(q(".board"))}
+  q(".board").innerHTML=h;if(!list)wrap.scrollLeft=sl;growAll(q(".board"));updateScrollFade()}
 
-function smooth(p){if(p.length<2)return "";let d=`M${p[0][0]},${p[0][1]}`;
-  for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],e=p[i+2]||c;
-    d+=` C${(b[0]+(c[0]-a[0])/6).toFixed(1)},${(b[1]+(c[1]-a[1])/6).toFixed(1)} ${(c[0]-(e[0]-b[0])/6).toFixed(1)},${(c[1]-(e[1]-b[1])/6).toFixed(1)} ${c[0]},${c[1]}`}
+/* Monotone cubic Hermite spline (Fritsch-Carlson): smooth curve that never overshoots 0 or 10. */
+function smooth(p){
+  const n=p.length;if(n<2)return "";
+  const dx=[],dy=[],sl=[],m=new Array(n).fill(0);
+  for(let i=0;i<n-1;i++){dx[i]=Math.max(1e-4,p[i+1][0]-p[i][0]);dy[i]=p[i+1][1]-p[i][1];sl[i]=dy[i]/dx[i]}
+  m[0]=sl[0];m[n-1]=sl[n-2];
+  for(let i=1;i<n-1;i++){if(sl[i-1]*sl[i]<=0)m[i]=0;else m[i]=(sl[i-1]+sl[i])/2}
+  for(let i=0;i<n-1;i++){
+    if(Math.abs(sl[i])<1e-6){m[i]=0;m[i+1]=0}
+    else{const a=m[i]/sl[i],b=m[i+1]/sl[i],h=Math.hypot(a,b);if(h>3){const t=3/h;m[i]=t*a*sl[i];m[i+1]=t*b*sl[i]}}}
+  let d=`M${p[0][0]},${p[0][1]}`;
+  for(let i=0;i<n-1;i++){
+    const s=dx[i]/3,c1x=p[i][0]+s,c1y=p[i][1]+m[i]*s,c2x=p[i+1][0]-s,c2y=p[i+1][1]-m[i+1]*s;
+    d+=` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p[i+1][0]},${p[i+1][1]}`}
   return d}
 function renderArc(){
-  const el=root&&q(".arc");if(!el)return;
-  const W=Math.max(300,Math.floor(el.clientWidth)),H=W<640?210:250,m={l:34,r:16,t:50,b:30};
+  const el=root&&q(".arc"),pills=root&&q(".arc-pills");if(!el)return;
   const L=layout(),eff=s=>Math.max(s.dur||0,20);
+  if(pills){
+    pills.innerHTML=S.blocks.map(b=>{const I=L.blocks.get(b.id);
+      return `<button class="arc-pill" data-act="jump-blk" data-b="${b.id}" style="--c:${I.color}" title="Jump to ${esc(I.label+(b.title?": "+b.title:""))}"><i></i><b>${esc(I.label)}</b>${b.title?`<span>${esc(b.title)}</span>`:""}<em>${fmtDur(I.end-I.start)}</em></button>`}).join("")}
+  if(arcCollapsed)return;
+  const W=Math.max(280,Math.floor(el.clientWidth)),H=W<640?168:198,m={l:34,r:16,t:32,b:26};
   let t=0;const pos=new Map(),bands=[];
   S.blocks.forEach(b=>{const I=L.blocks.get(b.id),b0=t,seqCuts=[];
     b.sequences.forEach((qq,qi)=>{if(qi>0)seqCuts.push(t);qq.scenes.forEach(s=>{pos.set(s.id,[t,eff(s)]);t+=eff(s)})});
@@ -221,27 +256,29 @@ function renderArc(){
   const X=v=>m.l+v/span*(W-m.l-m.r),Y=v=>m.t+(1-v/10)*(H-m.t-m.b),base=H-m.b;
   let g="";
   [0,5,10].forEach(v=>{g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--line)" stroke-dasharray="${v?"2 4":"0"}"/><text x="${m.l-8}" y="${Y(v)+3.5}" text-anchor="end" font-size="10" style="fill:var(--muted)">${v}</text>`});
-  g+=`<text transform="translate(10 ${(m.t+base)/2}) rotate(-90)" text-anchor="middle" font-size="9.5" letter-spacing="1.2" style="fill:var(--muted)">INTENSITY</text>`;
-  if(target&&t>target)g+=`<rect x="${X(target)}" y="${m.t}" width="${X(t)-X(target)}" height="${base-m.t}" style="fill:var(--warn)" opacity=".08"/>`;
+  g+=`<text transform="translate(10 ${(m.t+base)/2}) rotate(-90)" text-anchor="middle" font-size="9" letter-spacing="1.2" style="fill:var(--muted)">INTENSITY</text>`;
+  if(target&&t>target)g+=`<rect x="${X(target)}" y="${m.t}" width="${X(t)-X(target)}" height="${base-m.t}" style="fill:var(--warn)" opacity=".14"/>`;
+  const tBoxL=target?Math.min(W-m.r-(("target "+fmtDur(target)).length*6+10),Math.max(m.l,X(target)-(("target "+fmtDur(target)).length*6+10)/2)):Infinity;
   bands.forEach(({b,I,x0,x1,seqCuts},k)=>{const a=X(x0),z=X(x1),w=z-a;
     g+=`<rect x="${a}" y="${m.t}" width="${Math.max(0,w)}" height="${base-m.t}" style="fill:${I.color}" opacity=".07"/>`;
-    g+=`<rect x="${a}" y="${m.t-6}" width="${Math.max(0,w-1)}" height="3" style="fill:${I.color}"/>`;
-    if(k>0)g+=`<line x1="${a}" x2="${a}" y1="${m.t-6}" y2="${base}" style="stroke:var(--line)"/>`;
-    seqCuts.forEach(c=>{g+=`<line x1="${X(c)}" x2="${X(c)}" y1="${m.t}" y2="${base}" style="stroke:${I.color}" stroke-dasharray="2 3" opacity=".5"/>`});
-    if(w>34){const lab=w>70?I.label.toUpperCase():(b.kind==="act"?(ROMAN[I.n-1]||I.n):I.label[0]);
-      g+=`<text x="${a+4}" y="${m.t-30}" font-size="10" font-weight="700" letter-spacing="1.3" style="fill:${I.color};font-family:var(--f-display)">${esc(lab)}</text>`;
-      const max=Math.floor((w-8)/6.4);let ti=b.title||"";if(ti.length>max)ti=max>3?ti.slice(0,max-1)+"…":"";
-      if(ti)g+=`<text x="${a+4}" y="${m.t-15}" font-size="11.5" style="fill:var(--ink)">${esc(ti)}</text>`}});
+    g+=`<rect x="${a}" y="${m.t-5}" width="${Math.max(0,w-1)}" height="3" rx="1.5" style="fill:${I.color}"/>`;
+    if(k>0)g+=`<line x1="${a}" x2="${a}" y1="${m.t-5}" y2="${base}" style="stroke:var(--line)"/>`;
+    seqCuts.forEach(c=>{g+=`<line x1="${X(c)}" x2="${X(c)}" y1="${m.t}" y2="${base}" style="stroke:${I.color}" stroke-dasharray="2 3" opacity=".45"/>`});
+    if(w>48){const lab=w>76?I.label.toUpperCase():(b.kind==="act"?(ROMAN[I.n-1]||I.n):I.label[0]);
+      if(a+lab.length*7+10<tBoxL)g+=`<text x="${a+4}" y="${m.t-12}" font-size="9.5" font-weight="700" letter-spacing="1.2" style="fill:${I.color};font-family:var(--f-display)">${esc(lab)}</text>`}});
   const steps=[60,120,300,600,900,1200,1800,3600];const step=steps.find(s=>span/s<=(W<640?5:9))||3600;
   for(let v=0;v<=span+1;v+=step)g+=`<line x1="${X(v)}" x2="${X(v)}" y1="${base}" y2="${base+4}" style="stroke:var(--muted)"/><text x="${X(v)}" y="${base+16}" text-anchor="${v===0?"start":"middle"}" font-size="10" style="fill:var(--muted);font-family:var(--f-mono)">${Math.round(v/60)}′</text>`;
-  if(target){const tx=X(target);g+=`<line x1="${tx}" x2="${tx}" y1="${m.t}" y2="${base}" style="stroke:var(--ink)" stroke-dasharray="5 4" opacity=".55"/><text x="${tx-4}" y="${base-6}" text-anchor="end" font-size="10" style="fill:var(--muted);font-family:var(--f-mono)">target ${fmtDur(target)}</text>`}
+  if(target){const tx=X(target),lbl="target "+fmtDur(target),bw=lbl.length*6+10,bx=Math.min(W-m.r-bw,Math.max(m.l,tx-bw/2));
+    g+=`<line x1="${tx}" x2="${tx}" y1="${m.t-4}" y2="${base}" style="stroke:var(--ink)" stroke-dasharray="4 3" opacity=".55"/>`;
+    g+=`<rect x="${bx}" y="${m.t-25}" width="${bw}" height="15" rx="3" style="fill:var(--card);stroke:var(--line)"/><text x="${bx+bw/2}" y="${m.t-14.5}" text-anchor="middle" font-size="9.5" style="fill:var(--ink);font-family:var(--f-mono)">${lbl}</text>`}
   const pts=L.list.map(i=>{const [s0,d]=pos.get(i.s.id);return [+X(s0+d/2).toFixed(1),+Y(i.s.intensity).toFixed(1),i]});
   if(pts.length){const p=pts.map(x=>[x[0],x[1]]),d=smooth(p);
     if(p.length>1)g+=`<path d="${d} L${p[p.length-1][0]},${base} L${p[0][0]},${base} Z" style="fill:var(--ink)" opacity=".05"/><path d="${d}" fill="none" style="stroke:var(--ink)" stroke-width="2" stroke-linecap="round"/>`;
     const M=matches();
     pts.forEach(([x,y,i])=>{const sel=i.s.id===openId,on=M&&M.ids.has(i.s.id),off=M&&!on;
+      if(sel)g+=`<circle cx="${x}" cy="${y}" r="12" style="fill:${i.color}" opacity=".22"/>`;
       if(on)g+=`<circle cx="${x}" cy="${y}" r="10" fill="none" style="stroke:var(--ink)" stroke-width="1.5"/>`;
-      g+=`<circle class="dot" data-scene="${i.s.id}" tabindex="0" role="button" aria-label="${esc("Scene "+i.num+": "+(i.s.title||"Untitled scene")+", intensity "+i.s.intensity)}" cx="${x}" cy="${y}" r="${sel?8:5.5}" style="fill:${i.color};stroke:var(--panel)" stroke-width="2"${off?' opacity=".2"':""}><title>${esc(i.num+"  "+(i.s.title||"Untitled scene")+"  ·  intensity "+i.s.intensity+"/10  ·  "+fmtDur(i.s.dur))}</title></circle>`})}
+      g+=`<circle class="dot" data-scene="${i.s.id}" tabindex="0" role="button" aria-label="${esc("Scene "+i.num+": "+(i.s.title||"Untitled scene")+", intensity "+i.s.intensity)}" cx="${x}" cy="${y}" r="${sel?7.5:5.5}" style="fill:${i.color};stroke:var(--panel)" stroke-width="2"${off?' opacity=".2"':""}><title>${esc(i.num+"  "+(i.s.title||"Untitled scene")+"  ·  intensity "+i.s.intensity+"/10  ·  "+fmtDur(i.s.dur))}</title></circle>`})}
   else g+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" style="fill:var(--muted)">Add a scene to start drawing the arc</text>`;
   el.innerHTML=`<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Story arc: scene intensity over running time">${g}</svg>`}
 
@@ -249,17 +286,20 @@ function segHTML(v){let h="";for(let i=1;i<=10;i++)h+=`<button type="button" dat
 function voMeta(s){const n=words(s.vo),sec=Math.round(n/150*60),long=s.dur&&sec>s.dur;
   return `<span class="vo-meta${long?" warn":""}">${n} words · ~${fmtDur(sec)} read${long?" · longer than the scene":""}</span>`}
 function itemRow(list,it,i){const types=list==="footage"?FT:AT;
-  return `<div class="mi" data-list="${list}" data-i="${i}"><select id="${list}-t-${it.id}" data-k="type" aria-label="Type">${types.map(t=>`<option${t===it.type?" selected":""}>${t}</option>`).join("")}</select><input id="${list}-d-${it.id}" data-k="desc" value="${esc(it.desc)}" placeholder="${list==="footage"?"What we see":"What we hear"}" aria-label="Description"><button class="x" data-act="del-item" aria-label="Remove">×</button>${list==="footage"?`<input class="ref" id="${list}-r-${it.id}" data-k="ref" value="${esc(it.ref)}" placeholder="Clip name, file or source" aria-label="Clip reference">`:""}</div>`}
+  return `<div class="mi" data-list="${list}" data-i="${i}"><div class="mi-top"><select id="${list}-t-${it.id}" data-k="type" aria-label="Type">${types.map(t=>`<option${t===it.type?" selected":""}>${t}</option>`).join("")}</select><button class="x" data-act="del-item" aria-label="Remove">×</button></div><textarea rows="1" class="auto mi-desc" id="${list}-d-${it.id}" data-k="desc" placeholder="${list==="footage"?"What we see":"What we hear"}" aria-label="Description">${esc(it.desc)}</textarea>${list==="footage"?`<input class="ref" id="${list}-r-${it.id}" data-k="ref" value="${esc(it.ref)}" placeholder="Clip name, file or source" aria-label="Clip reference">`:""}</div>`}
 function mediaHTML(s){
   return `<div class="media"><h3>Production layer</h3>
 <div class="mlist"><div class="mh"><span>Footage</span><button class="btn sm" data-act="add-item" data-list="footage">+ Footage</button></div>${s.footage.map((it,i)=>itemRow("footage",it,i)).join("")||'<p class="empty">No footage listed yet.</p>'}</div>
 <div class="mlist"><div class="mh"><span>Audio</span><button class="btn sm" data-act="add-item" data-list="audio">+ Audio</button></div>${s.audio.map((it,i)=>itemRow("audio",it,i)).join("")||'<p class="empty">No audio listed yet.</p>'}</div>
 <div class="mlist"><div class="mh"><span>Voice-over</span><span class="vo-slot">${voMeta(s)}</span></div><textarea id="d-vo" data-f="vo" rows="3" class="vo auto" placeholder="VO script for this scene">${esc(s.vo)}</textarea></div></div>`}
 function renderDrawer(focusSel){
-  const d=q(".drawer");const f=openId&&find(openId);
-  if(!f){openId=null;d.hidden=true;d.innerHTML="";return}
+  const d=q(".drawer"),scrim=q(".drawer-scrim");const f=openId&&find(openId);
+  const wasOpen=document.body.classList.contains("drawer-open");
+  if(!f){openId=null;d.hidden=true;d.innerHTML="";if(scrim)scrim.hidden=true;document.body.classList.remove("drawer-open");
+    if(wasOpen)requestAnimationFrame(()=>{if(!arcCollapsed)renderArc();updateScrollFade()});return}
   const s=f.s,L=layout(),info=L.scenes.get(s.id),idx=L.list.indexOf(info),n=L.list.length;
-  d.style.setProperty("--c",info.color);d.hidden=false;
+  d.style.setProperty("--c",info.color);d.hidden=false;if(scrim)scrim.hidden=false;document.body.classList.add("drawer-open");
+  if(!wasOpen)requestAnimationFrame(()=>{if(!arcCollapsed)renderArc();updateScrollFade()});
   d.innerHTML=`<div class="dr-h"><div><div class="dr-tag" id="dr-tag" tabindex="-1">${info.blockLabel}${info.seqLabel?" · "+info.seqLabel:""} · Scene ${info.num}</div><div class="tc d-tc">${fmtTC(info.start)} – ${fmtTC(info.start+(s.dur||0))}</div></div><button class="x big" data-act="close" aria-label="Close editor">×</button></div>
 <div class="dr-body">
 <label class="fld"><span>Scene title</span><input class="d-title" id="d-title" data-f="title" value="${esc(s.title)}" placeholder="Name the scene" enterkeyhint="next" autocapitalize="sentences"></label>
@@ -329,6 +369,27 @@ function showCardMenu(id,x,y){closeCardMenu();const f=find(id);if(!f)return;cons
   ctx={el:m,id,off(){document.removeEventListener("pointerdown",onDown,true);document.removeEventListener("keydown",onKey,true);
     removeEventListener("resize",onAway);removeEventListener("scroll",onAway,true);removeEventListener("blur",onAway)}};
   items[0].focus({preventScroll:true})}
+/* Overflow menu for an Act header: Add sequence / Delete act (armed confirmation). */
+function showBlockMenu(id,btn){closeCardMenu();const b=S.blocks.find(x=>x.id===id);if(!b)return;const I=layout().blocks.get(id);
+  const r=btn.getBoundingClientRect();
+  const m=document.createElement("div");m.className="ctx-menu";m.setAttribute("role","menu");m.setAttribute("aria-label",I.label);
+  m.innerHTML=`<div class="ctx-h">${esc(I.label+(b.title?" · "+b.title:""))}</div><button role="menuitem" data-bctx="add-seq">+ Add sequence</button><button role="menuitem" data-bctx="del-block" class="danger" data-confirm="Click again to delete ${esc(I.label)}">Delete ${esc(I.label.toLowerCase())}</button>`;
+  document.body.appendChild(m);const w=m.offsetWidth,h=m.offsetHeight;
+  m.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+"px";m.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-h-8))+"px";
+  const items=[...m.querySelectorAll("[role=menuitem]")];
+  const onDown=e=>{if(!m.contains(e.target)&&e.target!==btn)closeCardMenu()},onKey=e=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeCardMenu();btn.focus({preventScroll:true})}
+    else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const i=items.indexOf(document.activeElement);items[(i+(e.key==="ArrowDown"?1:items.length-1))%items.length].focus()}
+    else if(e.key==="Tab")closeCardMenu()},onAway=()=>closeCardMenu();
+  m.addEventListener("click",e=>{const it=e.target.closest("[data-bctx]");if(!it)return;const act=it.dataset.bctx;
+    if(act==="add-seq"){closeCardMenu();b.sequences.push(newSeq());changed(true)}
+    else if(act==="del-block")arm(it,()=>{closeCardMenu();const i=S.blocks.findIndex(x=>x.id===id);if(i<0)return;
+      if(openId&&S.blocks[i].sequences.some(x=>x.scenes.some(s=>s.id===openId)))openId=null;S.blocks.splice(i,1);changed(true)})});
+  document.addEventListener("pointerdown",onDown,true);document.addEventListener("keydown",onKey,true);
+  addEventListener("resize",onAway);addEventListener("scroll",onAway,true);addEventListener("blur",onAway);
+  ctx={el:m,id,off(){document.removeEventListener("pointerdown",onDown,true);document.removeEventListener("keydown",onKey,true);
+    removeEventListener("resize",onAway);removeEventListener("scroll",onAway,true);removeEventListener("blur",onAway)}};
+  items[0].focus({preventScroll:true})}
 /* Delete a scene and offer Undo in a note (opts.notify is the app's toast). */
 function deleteScene(id){const f=find(id);if(!f)return;const info=layout().scenes.get(id),label="Deleted scene "+info.num+" “"+(f.s.title||"Untitled scene")+"”";
   const snap={qid:f.q.id,i:f.i,s:f.s};if(openId===id){openId=null;popHist()}f.q.scenes.splice(f.i,1);changed(true);
@@ -353,6 +414,10 @@ function onClick(e){
   if(!a){const c=e.target.closest(".card");if(c)open(c.dataset.scene);return}
   const act=a.dataset.act;
   if(act==="add-scene"){const f=findSeq(a.dataset.q),s=newScene();f.q.scenes.push(s);if(!openId)pushHist();openId=s.id;changed(true);renderArc();renderDrawer("#d-title")}
+  else if(act==="toggle-arc"){arcCollapsed=!arcCollapsed;try{localStorage.setItem("spine.arcCollapsed",arcCollapsed?"1":"0")}catch(err){}
+    const box=q(".arc-box");if(box)box.hidden=arcCollapsed;a.setAttribute("aria-expanded",String(!arcCollapsed));a.textContent=arcCollapsed?"Show arc":"Hide arc";if(!arcCollapsed)renderArc()}
+  else if(act==="jump-blk"){const el=q("#blk-"+a.dataset.b);if(el)el.scrollIntoView({block:"nearest",inline:"start",behavior:SMOOTH})}
+  else if(act==="blk-menu"){showBlockMenu(a.dataset.b,a)}
   else if(act==="view"){view=a.dataset.v;try{localStorage.setItem("spine.view",view)}catch(err){}renderBoard()}
   else if(act==="nav")navStep(+a.dataset.dir);
   else if(act==="add-after")addAfter();
@@ -378,7 +443,8 @@ function setDurUI(s){const d=q(".drawer"),inp=d.querySelector("#d-dur");if(inp&&
   d.querySelectorAll('[data-act="dur"]').forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.v===s.dur)));
   const vs=d.querySelector(".vo-slot");if(vs)vs.innerHTML=voMeta(s)}
 function bindInner(){
-  const board=q(".board"),drawer=q(".drawer"),search=q("#f-search");
+  const board=q(".board"),wrap=q(".board-wrap"),drawer=q(".drawer"),search=q("#f-search");
+  wrap.addEventListener("scroll",updateScrollFade,{passive:true});
   search.addEventListener("input",()=>{query=search.value;renderResults();renderBoard();renderArc()});
   search.addEventListener("keydown",e=>{
     if(e.key==="Enter"){const first=q(".res");if(first){e.preventDefault();openResult(first)}}
@@ -394,7 +460,7 @@ function bindInner(){
     if(t.dataset.b)S.blocks.find(b=>b.id===t.dataset.b)[k]=t.value;else if(t.dataset.q)findSeq(t.dataset.q).q[k]=t.value;
     if(t.tagName==="TEXTAREA")grow(t);changed()});
   drawer.addEventListener("input",e=>{const t=e.target,f=find(openId);if(!f)return;const s=f.s,row=t.closest(".mi");
-    if(row){s[row.dataset.list][+row.dataset.i][t.dataset.k]=t.value;changed(false,true);if(query)renderBoard();return}
+    if(row){s[row.dataset.list][+row.dataset.i][t.dataset.k]=t.value;if(t.tagName==="TEXTAREA")grow(t);changed(false,true);if(query)renderBoard();return}
     const k=t.dataset.f;if(!k)return;
     if(k==="dur"){const v=parseDur(t.value);t.classList.toggle("bad",v===null);if(v===null)return;s.dur=v;setDurUI(s)}
     else s[k]=t.value;
