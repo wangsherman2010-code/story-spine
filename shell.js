@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="9"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="8"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -25,7 +25,7 @@ function applyView(){
   document.documentElement.style.setProperty("--ts",ts);
   const th=LS.get("spine.theme",null);
   if(th==="light"||th==="dark")document.documentElement.dataset.theme=th;else delete document.documentElement.dataset.theme;
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>m.content=isDark()?"#181c21":"#faf9f6");
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>m.content=isDark()?"#181c21":"#f8f9fa");
   document.querySelectorAll('[data-view="theme"]').forEach(b=>{b.innerHTML=isDark()?SUN:MOON;b.title=b.ariaLabel=isDark()?"Switch to light":"Switch to dark"});
   document.querySelectorAll('[data-view="smaller"]').forEach(b=>b.disabled=ts<=TS_MIN+1e-6);
   document.querySelectorAll('[data-view="bigger"]').forEach(b=>b.disabled=ts>=TS_MAX-1e-6);
@@ -251,7 +251,7 @@ async function deletePlan(){
 /* ---------- app UI ---------- */
 /* About: version, what is new, and a manual update check. */
 let swReg=null,wantReload=false;
-const WHATS_NEW=["Visual redesign: warm archival light palette, calm dark cutting-room accents, single-row mobile top bar, collapsible Story Arc with Act jump pills, aligned Act headers, monotone arc curve, and docked desktop Scene Inspector","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+const WHATS_NEW=["PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
 function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
 <p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
 <p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
@@ -275,9 +275,6 @@ function renderBarShell(){
   <button class="btn sm primary" data-sh="save" title="Save (Ctrl+S)">Save</button>
   <div class="menu"><button class="btn sm" data-sh="menu" aria-expanded="false">File</button>
     <div class="menu-pop" id="file-menu" hidden>
-      <div class="menu-view"><span>Display</span>${viewCtlHTML()}</div>
-      <div class="menu-sync" id="menu-sync"></div>
-      <hr class="menu-view">
       <button data-sh="new">New blank plan</button>
       <button data-sh="new-example">New plan from example</button>
       <hr>
@@ -305,8 +302,7 @@ function renderBar(){
   else if(syncErr){cls="err";txt=syncErr}
   else if(pending){cls="pending";txt="Changes waiting to sync"}
   else{cls="ok";txt="Synced "+rel(lastSync)}
-  pill.className="sync-pill "+cls;label.textContent=txt;pill.title=ghReady()?"Sync with GitHub now":"Set up GitHub sync";pill.setAttribute("aria-label",txt);
-  const ms=$("#menu-sync");if(ms)ms.textContent=txt}
+  pill.className="sync-pill "+cls;label.textContent=txt;pill.title=ghReady()?"Sync with GitHub now":"Set up GitHub sync"}
 function planText(o){return typeof o==="string"?o:Array.isArray(o)?o.map(planText).join("\n"):o&&typeof o==="object"?Object.keys(o).filter(k=>k!=="id"&&k!=="kind").map(k=>planText(o[k])).join("\n"):""}
 function markText(text,T){const re=new RegExp("("+T.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")","gi");return String(text).split(re).map((p,i)=>i%2?"<mark>"+esc(p)+"</mark>":esc(p)).join("")}
 function libSnippet(text,T){const lines=text.split("\n").filter(l=>T.some(t=>l.toLowerCase().includes(t)));if(!lines.length)return "";
