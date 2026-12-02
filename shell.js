@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="10"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="11"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -364,7 +364,7 @@ async function deletePlan(){
 /* ---------- app UI ---------- */
 /* About: version, what is new, and a manual update check. */
 let swReg=null,wantReload=false;
-const WHATS_NEW=["File → Export as Word document: the whole plan as an editable .docx (acts, sequences, scenes, lengths, notes, footage, audio and VO)","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+const WHATS_NEW=["Export Word… button in the Plans panel too; the File menu scrolls when the window is short","File → Export as Word document: the whole plan as an editable .docx (acts, sequences, scenes, lengths, notes, footage, audio and VO)","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
 function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
 <p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
 <p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
@@ -435,7 +435,7 @@ ${T.length?`<span class="lib-snip">${libSnippet(planText(r.state),T)}</span>`:""
 function toggleLibrary(show){const lib=$("#library"),scrim=$("#scrim");lib.hidden=!show;scrim.hidden=!show;
   if(!show)return;
   lib.innerHTML=`<div class="dr-h"><div><div class="dr-tag">Your plans</div><div class="tc"></div></div><button class="x big" data-sh="lib-close" aria-label="Close">×</button></div>
-<div class="lib-actions"><button class="btn sm primary" data-sh="new">New plan</button><button class="btn sm" data-sh="open-file">Open file…</button>${ghReady()?`<button class="btn sm" data-sh="pill">Sync now</button>`:`<button class="btn sm" data-sh="settings">Set up sync</button>`}</div>
+<div class="lib-actions"><button class="btn sm primary" data-sh="new">New plan</button><button class="btn sm" data-sh="open-file">Open file…</button><button class="btn sm" data-sh="export-doc" title="Export the open plan as a Word document">Export Word…</button>${ghReady()?`<button class="btn sm" data-sh="pill">Sync now</button>`:`<button class="btn sm" data-sh="settings">Set up sync</button>`}</div>
 <div class="search-box lib-search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="lib-search" type="search" placeholder="Search all plans" autocomplete="off" spellcheck="false" aria-label="Search all plans"></div>
 <div class="lib-list"></div>`;
   $("#lib-search").addEventListener("input",renderLibrary);
