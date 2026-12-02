@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="8"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="10"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -97,6 +97,119 @@ async function saveFile(rec,asNew){
     catch(e){if(e&&e.name==="AbortError")return false;toast("Couldn't write the file: "+(e&&e.message||e));return false}}
   download(name,html);toast("Downloaded "+name+". Your browser can't overwrite files, so each save is a new download.");return "download"}
 
+/* ---------- export as Word document (.docx, built in the browser, no libraries) ---------- */
+const DOCX=(()=>{
+  const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+  const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0};
+  function zip(files){ // files: [{name, text}] stored (no compression)
+    const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+    const d=new Date(),time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+    for(const f of files){
+      const name=enc.encode(f.name),data=enc.encode(f.text),crc=crc32(data);
+      const h=new DataView(new ArrayBuffer(30));
+      h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);
+      h.setUint16(10,time,true);h.setUint16(12,date,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);
+      h.setUint16(26,name.length,true);h.setUint16(28,0,true);
+      parts.push(h.buffer,name,data);
+      const c=new DataView(new ArrayBuffer(46));
+      c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);
+      c.setUint16(12,time,true);c.setUint16(14,date,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);
+      c.setUint16(28,name.length,true);c.setUint32(42,off,true);
+      cd.push(c.buffer,name);off+=30+name.length+data.length}
+    const cdSize=cd.reduce((a,b)=>a+(b.byteLength||b.length),0),e=new DataView(new ArrayBuffer(22));
+    e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdSize,true);e.setUint32(16,off,true);
+    return new Blob([...parts,...cd,e.buffer],{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"})}
+
+  const x=s=>String(s==null?"":s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  // run: text with optional {b,i,color,size}; newlines become line breaks
+  function run(t,o={}){const pr=(o.b?"<w:b/>":"")+(o.i?"<w:i/>":"")+(o.color?`<w:color w:val="${o.color}"/>`:"")+(o.size?`<w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/>`:"");
+    return String(t).split("\n").map((ln,k)=>`<w:r>${pr?"<w:rPr>"+pr+"</w:rPr>":""}${k?"<w:br/>":""}<w:t xml:space="preserve">${x(ln)}</w:t></w:r>`).join("")}
+  function p(runs,style,extra=""){return `<w:p>${style||extra?`<w:pPr>${style?`<w:pStyle w:val="${style}"/>`:""}${extra}</w:pPr>`:""}${Array.isArray(runs)?runs.join(""):runs}</w:p>`}
+
+  const fmt=sec=>{sec=Math.max(0,Math.round(sec||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")};
+  const tc=sec=>{sec=Math.max(0,Math.round(sec||0));return [Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(n=>String(n).padStart(2,"0")).join(":")};
+  const ROM=["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+
+  function body(st){
+    const f=st.film,out=[];let total=0,count=0;
+    st.blocks.forEach(b=>b.sequences.forEach(q=>q.scenes.forEach(s=>{total+=s.dur||0;count++})));
+    out.push(p(run(f.title||"Untitled plan"),"Title"));
+    if(f.logline.trim())out.push(p(run(f.logline.trim(),{i:true}),"Subtitle"));
+    const target=(+f.target||0)*60,diff=total-target;
+    const meta=[f.director.trim()?"Director: "+f.director.trim():"",`Running time ${fmt(total)}`+(target?` of ${fmt(target)} target (${diff===0?"on target":(diff>0?fmt(diff)+" over":fmt(-diff)+" under")})`:""),`${count} scene${count===1?"":"s"}`].filter(Boolean);
+    out.push(p(run(meta.join("   ·   "),{color:"5A6270"}),"Meta"));
+    let t=0,actN=0;
+    st.blocks.forEach(b=>{
+      let label;if(b.kind==="prologue")label="Prologue";else if(b.kind==="closing")label="Closing";else{actN++;label="Act "+(ROM[actN-1]||actN)}
+      const bDur=b.sequences.reduce((a,q)=>a+q.scenes.reduce((c,s)=>c+(s.dur||0),0),0);
+      out.push(p([run(label+(b.title.trim()?" — "+b.title.trim():"")),run("   "+fmt(bDur),{color:"7A828E",size:22,b:false})],"Heading1"));
+      if(b.purpose.trim())out.push(p(run(b.purpose.trim(),{i:true}),"Purpose"));
+      b.sequences.forEach((q,qi)=>{
+        if(b.kind==="act"){out.push(p(run("Sequence "+(qi+1)+(q.title.trim()?" — "+q.title.trim():"")),"Heading2"));
+          if(q.summary.trim())out.push(p(run(q.summary.trim(),{i:true}),"Purpose"))}
+        q.scenes.forEach((s,si)=>{
+          const num=b.kind==="prologue"?"P."+(si+1):b.kind==="closing"?"C."+(si+1):actN+"."+(qi+1)+"."+(si+1);
+          out.push(p(run(num+"   "+(s.title.trim()||"Untitled scene")),"Heading3"));
+          out.push(p(run([s.location.trim(),fmt(s.dur),"intensity "+s.intensity+"/10","starts "+tc(t)].filter(Boolean).join("   ·   "),{color:"5A6270"}),"Meta"));
+          if(s.summary.trim())out.push(p(run(s.summary.trim())));
+          if(s.beat.trim())out.push(p([run("Story beat: ",{b:true}),run(s.beat.trim())]));
+          if(s.notes.trim())out.push(p([run("Notes: ",{b:true}),run(s.notes.trim())]));
+          if(st.media){
+            s.footage.filter(v=>v.type||v.desc||v.ref).forEach(v=>out.push(p([run("Footage  ",{b:true,color:"5A6270"}),run([v.type,v.desc,v.ref].filter(Boolean).join(" · "))],"Item")));
+            s.audio.filter(v=>v.type||v.desc).forEach(v=>out.push(p([run("Audio  ",{b:true,color:"5A6270"}),run([v.type,v.desc].filter(Boolean).join(" · "))],"Item")));
+            if(s.vo.trim())out.push(p([run("VO  ",{b:true,color:"5A6270"}),run("“"+s.vo.trim()+"”",{i:true})],"Item"))}
+          t+=s.dur||0})})});
+    out.push(p(run("Exported from Story Spine on "+new Date().toLocaleDateString(),{color:"9AA1AB",size:18}),"Meta","<w:spacing w:before=\"480\"/>"));
+    return out.join("")}
+
+  const STYLES=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="80"/></w:pPr><w:rPr><w:sz w:val="26"/><w:szCs w:val="26"/><w:color w:val="3A414B"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Scene details"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="80"/></w:pPr><w:rPr><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Purpose"><w:name w:val="Purpose"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="3A414B"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Item"><w:name w:val="Production item"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="40"/><w:ind w:left="284"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="C9CED6"/></w:pBdr><w:spacing w:before="480" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="300" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="27"/><w:szCs w:val="27"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="40"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr></w:style>
+</w:styles>`;
+
+  function build(st){
+    const doc=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body(st)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1247" w:right="1247" w:bottom="1247" w:left="1247" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+    const title=x(st.film.title||"Untitled plan");
+    return zip([
+      {name:"[Content_Types].xml",text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`},
+      {name:"_rels/.rels",text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`},
+      {name:"docProps/core.xml",text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${title}</dc:title><dc:creator>Story Spine</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/,"Z")}</dcterms:created></cp:coreProperties>`},
+      {name:"word/_rels/document.xml.rels",text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+      {name:"word/styles.xml",text:STYLES},
+      {name:"word/document.xml",text:doc}])}
+
+  function fileName(st){return ((st.film.title||"Untitled plan").replace(/[\\/:*?"<>|\u0000-\u001F]+/g," ").trim().slice(0,80)||"Story Spine plan")+".docx"}
+  return {build,fileName}})();
+
+async function exportDoc(st){
+  try{
+    const blob=DOCX.build(st),name=DOCX.fileName(st);
+    if(window.showSaveFilePicker){
+      try{const h=await window.showSaveFilePicker({suggestedName:name,types:[{description:"Word document",accept:{"application/vnd.openxmlformats-officedocument.wordprocessingml.document":[".docx"]}}]});
+        const w=await h.createWritable();await w.write(blob);await w.close();toast("Exported "+h.name);return}
+      catch(err){if(err&&err.name==="AbortError")return}}
+    if(TOUCH_DEV&&navigator.canShare){const file=new File([blob],name,{type:blob.type});
+      if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(err){if(err&&err.name==="AbortError")return}}}
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast("Exported "+name+" to your downloads")}
+  catch(err){console.error(err);toast("Couldn't export this plan. Try again, or copy it as JSON.")}}
+const TOUCH_DEV=matchMedia("(hover:none)").matches;
+
 /* ---------- file mode: a saved plan opened straight from disk ---------- */
 function fileMode(){
   let st=E.normalize(JSON.parse($("#doc-state").textContent));
@@ -105,14 +218,14 @@ function fileMode(){
   const rec={id:st.id,state:st,fileName:null};
   $("#bar").innerHTML=`<div class="appbar file-banner"><div class="appbar-in"><span class="brand">${LOGO}<span>Story Spine</span><small class="ver-badge" title="Story Spine version ${APP_VERSION}">v${APP_VERSION}</small></span>
 <span class="plan-name">Plan file</span><span class="hint" id="fm-status">${restored?"Showing edits you made earlier in this browser. Save a copy to keep them.":"Edits stay in this browser until you save a copy."}</span>
-<div class="bar-actions">${viewCtlHTML()}<button class="btn sm primary" data-sh="fm-save">${FS?"Save…":"Save a copy"}</button>${/^https:\/\//.test(APP_URL)?`<a class="btn sm" href="${esc(APP_URL)}" target="_blank" rel="noopener">Open the app</a>`:""}</div></div></div>`;
+<div class="bar-actions">${viewCtlHTML()}<button class="btn sm" data-sh="fm-export" title="Export as Word document">Export .docx</button><button class="btn sm primary" data-sh="fm-save">${FS?"Save…":"Save a copy"}</button>${/^https:\/\//.test(APP_URL)?`<a class="btn sm" href="${esc(APP_URL)}" target="_blank" rel="noopener">Open the app</a>`:""}</div></div></div>`;
   applyView();
   let saveT=null;const keep=()=>{clearTimeout(saveT);saveT=null;LS.set(key,rec.state)};
   addEventListener("pagehide",()=>{if(saveT)keep()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&saveT)keep()});
   E.mount($("#root"),st,{notify:toast,onChange(s){rec.state=s;clearTimeout(saveT);saveT=setTimeout(keep,400);$("#fm-status").textContent="Unsaved edits are kept in this browser. Save to keep them in a file."}});
   rec.state=E.getState();
   const save=async()=>{const ok=await saveFile(rec,true);if(ok===true){$("#fm-status").textContent="Saved to "+rec.fileName;toast("Saved to "+rec.fileName)}};
-  document.addEventListener("click",e=>{if(e.target.closest('[data-sh="fm-save"]'))save()});
+  document.addEventListener("click",e=>{if(e.target.closest('[data-sh="fm-save"]'))save();if(e.target.closest('[data-sh="fm-export"]'))exportDoc(E.getState())});
   document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save()}if(e.key==="Escape")E.closeDrawer()});
   document.title=(st.film.title||"Untitled plan")+" · Story Spine";
 }
@@ -251,7 +364,7 @@ async function deletePlan(){
 /* ---------- app UI ---------- */
 /* About: version, what is new, and a manual update check. */
 let swReg=null,wantReload=false;
-const WHATS_NEW=["PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+const WHATS_NEW=["File → Export as Word document: the whole plan as an editable .docx (acts, sequences, scenes, lengths, notes, footage, audio and VO)","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
 function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
 <p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
 <p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
@@ -281,6 +394,7 @@ function renderBarShell(){
       <button data-sh="open-file">Open file… <kbd>Ctrl+O</kbd></button>
       <button data-sh="save-file">Save to file <kbd>Ctrl+S</kbd></button>
       <button data-sh="save-as">Save as new file…</button>
+      <button data-sh="export-doc">Export as Word document…</button>
       <hr>
       <button data-sh="paste-json">Paste plan JSON…</button>
       <button data-sh="copy-json">Copy plan as JSON</button>
@@ -387,6 +501,7 @@ function appMode(){
     else if(act==="save-file"){const ok=await saveFile(cur,false);Store.put(cur);renderBar();if(ok===true)toast("Saved to "+cur.fileName)}
     else if(act==="save-as"){const ok=await saveFile(cur,true);Store.put(cur);renderBar();if(ok===true)toast("Saved to "+cur.fileName)}
     else if(act==="copy-json")jsonModal("copy");
+    else if(act==="export-doc")exportDoc(E.getState());
     else if(act==="paste-json")jsonModal("paste");
     else if(act==="json-ok"){try{const st=parsePlanText($("#json-ta").value);if(Store.get(st.id))st.id=uid();st.updatedAt=Date.now();closeModal();createPlan(st);toast("Plan added.")}catch(err){toast("That text isn't a Story Spine plan. Check you pasted all of it.")}}
     else if(act==="settings"){toggleLibrary(false);settingsModal()}
