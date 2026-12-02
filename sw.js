@@ -1,5 +1,5 @@
 // Bump VERSION on every deploy so phones and PCs pick up the new files.
-const VERSION = "2026-12-02.2";
+const VERSION = "2026-12-02.3";
 const APP = "spine-app-" + VERSION;
 const FONTS = "spine-fonts";
 const ASSETS = ["./", "index.html", "app.css", "editor.js", "shell.js", "manifest.webmanifest",
