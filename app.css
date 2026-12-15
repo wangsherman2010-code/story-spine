@@ -339,3 +339,5 @@ input[type=range]{accent-color:var(--c);width:100%}
   .ghost:focus{border-style:solid}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+body.panning,body.panning *{cursor:grabbing!important;user-select:none}

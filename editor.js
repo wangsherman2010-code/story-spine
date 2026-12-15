@@ -189,7 +189,7 @@ function renderBoard(){
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
   q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Click a scene to edit it; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
-    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
+    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete; hold the right mouse button and move to pan;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
     const I=L.blocks.get(b.id),isAct=b.kind==="act";
@@ -505,7 +505,30 @@ function bindInner(){
     showCardMenu(c.dataset.scene,x,y)});
 }
 
+
+/* Right mouse button held + moved = grab and pan the page (and the Wall board sideways). A right-click without moving still opens menus. */
+let pan=null,panUntil=0;
+function hScroller(el){for(;el&&el!==document.body;el=el.parentElement){if(el.scrollWidth>el.clientWidth+1&&/(auto|scroll)/.test(getComputedStyle(el).overflowX))return el}return null}
+function vScroller(el){for(;el&&el!==document.body;el=el.parentElement){if(el.scrollHeight>el.clientHeight+1&&/(auto|scroll)/.test(getComputedStyle(el).overflowY))return el}return document.scrollingElement||document.documentElement}
+function installPan(){
+  document.addEventListener("pointerdown",e=>{
+    if(e.pointerType!=="mouse"||e.button!==2||!root||!root.contains(e.target))return;
+    if(e.target.closest("input,textarea,select,[contenteditable]"))return;
+    pan={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,h:hScroller(e.target),v:vScroller(e.target),on:false,id:e.pointerId}},true);
+  document.addEventListener("pointermove",e=>{
+    if(!pan||e.pointerId!==pan.id)return;
+    if(!(e.buttons&2)){pan=null;document.body.classList.remove("panning");return}
+    if(!pan.on){if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)<5)return;pan.on=true;document.body.classList.add("panning");if(ctx)closeCardMenu(false)}
+    const dx=e.clientX-pan.lx,dy=e.clientY-pan.ly;pan.lx=e.clientX;pan.ly=e.clientY;
+    if(pan.h)pan.h.scrollLeft-=dx;else if(pan.v)pan.v.scrollLeft-=dx;
+    if(pan.v)pan.v.scrollTop-=dy;e.preventDefault()},true);
+  const end=e=>{if(!pan||(e.pointerId!==undefined&&e.pointerId!==pan.id))return;if(pan.on)panUntil=Date.now()+600;pan=null;document.body.classList.remove("panning")};
+  document.addEventListener("pointerup",end,true);document.addEventListener("pointercancel",end,true);addEventListener("blur",()=>end({}));
+  // Windows shows the context menu on button release: swallow it after a pan.
+  document.addEventListener("contextmenu",e=>{if(Date.now()<panUntil||(pan&&pan.on)){panUntil=0;e.preventDefault();e.stopImmediatePropagation()}},true)}
+
 function mount(el,state,o){
+  if(!root)installPan();
   if(!root)document.addEventListener("keydown",e=>{
     const k=e.key.toLowerCase(),typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName);
     if(((e.ctrlKey||e.metaKey)&&(k==="f"||k==="k"))||(k==="/"&&!typing&&!e.ctrlKey&&!e.metaKey)){
