@@ -127,7 +127,7 @@ function renderShell(){
   <div class="arc-box"><div class="arc"></div></div>
 </section>
 <section>
-  <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><p class="hint view-hint"></p></div>
+  <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><div class="foldbar" role="group" aria-label="Fold"><button type="button" class="btn sm" data-act="fold-all">Fold all</button><button type="button" class="btn sm" data-act="fold-titles">Titles only</button><button type="button" class="btn sm" data-act="fold-open">Show all</button></div><p class="hint view-hint"></p></div>
   <div class="board-wrap"><div class="board"></div></div>
 </section>
 </main>
@@ -174,42 +174,68 @@ function openResult(btn){const id=btn.dataset.id;
 
 function renderBanner(){q(".banner-slot").innerHTML=S.example?`<div class="banner"><b>Example</b><span>“The Last Crossing” is sample content showing how the spine fills in. Edit it, or start a new plan from the menu.</span><button class="btn sm" data-act="dismiss-example">Hide this note</button></div>`:""}
 
+/* Folding: which acts / sequences are folded and how far each scene card is opened (0 title, 1 content, 2 everything).
+   Kept per plan in this browser only; it never changes the plan itself. */
+let fold={f:new Set(),l:{}};
+function loadFold(){fold={f:new Set(),l:{}};try{const v=JSON.parse(localStorage.getItem("spine.fold."+S.id)||"null");if(v){fold.f=new Set(Array.isArray(v.f)?v.f:[]);fold.l=v.l&&typeof v.l==="object"?v.l:{}}}catch(e){}}
+function saveFold(){try{localStorage.setItem("spine.fold."+S.id,JSON.stringify({f:[...fold.f],l:fold.l}))}catch(e){}}
+const isFolded=id=>!query&&fold.f.has(id);
+const lvOf=id=>Math.min(2,Math.max(0,fold.l[id]|0));
+function setLv(id,v){if(v)fold.l[id]=v;else delete fold.l[id];saveFold()}
+const CHEV='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function foldBtn(id,label,folded){return `<button type="button" class="fold" data-act="fold" data-id="${id}" aria-expanded="${!folded}" aria-label="${folded?"Unfold":"Fold"} ${esc(label)}" title="${folded?"Unfold":"Fold"}">${CHEV}</button>`}
+const plural=(n,w)=>n+" "+w+(n===1?"":"s");
+function unfoldTo(id){const f=find(id);if(!f)return;let ch=false;[f.b.id,f.q.id].forEach(x=>{if(fold.f.delete(x))ch=true});if(ch)saveFold()}
+function toggleLv(id){const l=lvOf(id);setLv(id,l?0:1);refreshCard(id)}
 function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
   const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
-  const h=!list&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
-  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h||s.color?` style="${h?`height:${h}px;`:""}${s.color?`--c:${info.color}`:""}"`:""} tabindex="0" role="${list?"group":"button"}" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
-<div class="card-top"><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span></div>
-${list?`<input class="ghost card-title-in" data-s="${s.id}" data-f="title" value="${esc(s.title)}" placeholder="Untitled scene" aria-label="Scene ${info.num} title" enterkeyhint="next" autocapitalize="sentences">
-<textarea class="ghost card-sum-in auto" data-s="${s.id}" data-f="summary" rows="1" placeholder="What happens" aria-label="Scene ${info.num}: what happens" autocapitalize="sentences">${esc(s.summary)}</textarea>`
-:`<div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
-${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}`}
-<div class="card-foot"><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="dur">${fmtDur(s.dur)}</span></div>${media}</article>`}
+  const lv=lvOf(s.id),h=!list&&lv===1&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
+  const txt=(v,ph)=>v?esc(v):`<span class="ph">${ph}</span>`;
+  const field=(k,label,ph)=>list?`<label class="lv-f"><span>${label}</span><textarea class="ghost auto" data-s="${s.id}" data-f="${k}" rows="1" placeholder="${ph}" aria-label="Scene ${info.num}: ${label}">${esc(s[k])}</textarea></label>`
+    :(s[k]?`<div class="lv-f"><span>${label}</span><div>${esc(s[k])}</div></div>`:"");
+  const metaBits=[s.location&&`<span>${esc(s.location)}</span>`,`<span>${fmtDur(s.dur)}</span>`,`<span>intensity ${s.intensity}/10</span>`].filter(Boolean).join("");
+  const prod=S.media?[s.footage.length?`<div class="lv-f"><span>Footage</span><div>${s.footage.map(f=>esc([f.type,f.desc,f.ref].filter(Boolean).join(" · "))).join("<br>")}</div></div>`:"",
+    s.audio.length?`<div class="lv-f"><span>Audio</span><div>${s.audio.map(a=>esc([a.type,a.desc].filter(Boolean).join(" · "))).join("<br>")}</div></div>`:"",
+    s.vo.trim()?`<div class="lv-f"><span>Voice-over</span><div class="lv-vo">“${esc(s.vo.trim())}”</div></div>`:""].join(""):"";
+  const L1=lv>=1?`${list?`<textarea class="ghost card-sum-in auto" data-s="${s.id}" data-f="summary" rows="1" placeholder="What happens" aria-label="Scene ${info.num}: what happens" autocapitalize="sentences">${esc(s.summary)}</textarea>`
+      :`<div class="card-sum">${txt(s.summary,"No summary yet")}</div>`}
+<div class="lv-meta">${metaBits}</div>${media}
+${lv===1?`<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-more" data-id="${s.id}">More: purpose, notes${S.media?", production":""}</button><button type="button" class="btn sm" data-act="edit" data-id="${s.id}">Open editor</button></div>`:""}`:"";
+  const L2=lv>=2?`<div class="lv2">${field("beat","Why this scene is here","Story beat or purpose")}${field("notes","Notes","Shooting ideas, open questions")}${prod}
+<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-less" data-id="${s.id}">Less</button><button type="button" class="btn sm primary" data-act="edit" data-id="${s.id}">Open full editor</button></div></div>`:"";
+  return `<article class="card lv${lv}${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h||s.color?` style="${h?`height:${h}px;`:""}${s.color?`--c:${info.color}`:""}"`:""} tabindex="0" role="${list?"group":"button"}" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
+<div class="card-top"><button type="button" class="fold sc-fold" data-act="lvl" data-id="${s.id}" aria-expanded="${lv>0}" aria-label="${lv?"Show less":"Show more"} of scene ${info.num}" title="${lv?"Show less":"Show more"}">${CHEV}</button><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span><span class="card-sp"></span><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="dur">${fmtDur(s.dur)}</span></div>
+${list?`<input class="ghost card-title-in" data-s="${s.id}" data-f="title" value="${esc(s.title)}" placeholder="Untitled scene" aria-label="Scene ${info.num} title" enterkeyhint="next" autocapitalize="sentences">`
+:`<div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>`}
+${L1}${L2}</article>`}
 
 function blockHead(b,I,acts){const isAct=b.kind==="act";
-  return `<header class="blk-h"><div class="blk-tag"><span class="blk-name">${swBtn("b",b.id,b.color,I.label)}${I.label}</span><span class="tc">${fmtTC(I.start)}–${fmtTC(I.end)}</span></div>
+  return `<header class="blk-h"><div class="blk-tag"><span class="blk-name">${foldBtn(b.id,I.label,isFolded(b.id))}${swBtn("b",b.id,b.color,I.label)}${I.label}</span><span class="tc">${fmtTC(I.start)}–${fmtTC(I.end)}</span></div>
+<div class="fold-sum">${isAct?plural(b.sequences.length,"sequence")+" · ":""}${plural(b.sequences.reduce((a,q)=>a+q.scenes.length,0),"scene")} · ${fmtDur(I.end-I.start)}</div>
 <input class="ghost blk-title" id="bt-${b.id}" data-b="${b.id}" data-f="title" value="${esc(b.title)}" placeholder="${isAct?"Act title":"Title"}" aria-label="${I.label} title" enterkeyhint="next">
 <textarea class="ghost blk-purpose auto" id="bp-${b.id}" data-b="${b.id}" data-f="purpose" rows="1" placeholder="${isAct?"What this act does for the story":"What this moment does"}" aria-label="${I.label} purpose">${esc(b.purpose)}</textarea>
 <div class="blk-actions">${isAct?`<button class="btn sm" data-act="add-seq" data-b="${b.id}">+ Sequence</button>`:""}${isAct&&acts>1?`<button class="btn sm danger" data-act="del-block" data-b="${b.id}" data-confirm="Click again to delete">Delete act</button>`:""}</div></header>`}
 function seqHead(b,qq,qi){
-  return `<div class="seq-h"><div class="seq-tag"><span class="seq-lab">${swBtn("q",qq.id,qq.color,"Sequence "+(qi+1))}Sequence ${qi+1}</span>${b.sequences.length>1?`<button class="x" data-act="del-seq" data-q="${qq.id}" data-confirm="Delete?" aria-label="Delete sequence">×</button>`:""}</div>
+  return `<div class="seq-h"><div class="seq-tag"><span class="seq-lab">${foldBtn(qq.id,"Sequence "+(qi+1),isFolded(qq.id))}${swBtn("q",qq.id,qq.color,"Sequence "+(qi+1))}Sequence ${qi+1}<span class="fold-sum">${plural(qq.scenes.length,"scene")} · ${fmtDur(qq.scenes.reduce((a,x)=>a+(x.dur||0),0))}</span></span>${b.sequences.length>1?`<button class="x" data-act="del-seq" data-q="${qq.id}" data-confirm="Delete?" aria-label="Delete sequence">×</button>`:""}</div>
 <input class="ghost seq-title" id="qt-${qq.id}" data-q="${qq.id}" data-f="title" value="${esc(qq.title)}" placeholder="Sequence title" aria-label="Sequence title" enterkeyhint="next">
 <textarea class="ghost seq-sum auto" id="qs-${qq.id}" data-q="${qq.id}" data-f="summary" rows="1" placeholder="What happens across these scenes" aria-label="Sequence summary">${esc(qq.summary)}</textarea></div>`}
 function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Type a scene's title and what happens right on the card; click elsewhere on it to open the full editor; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
-    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete; hold the right mouse button and move to pan;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
+  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to open it a step; fold acts and sequences with ▾; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Click a scene to open it a step (▸ more ▸ everything); type right on the card; Open editor for every field. Fold acts and sequences with their ▾ arrow. Drag a scene to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
+    :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it a step; fold acts and sequences with ▾; press and hold a card, then drag, to move it;":"Click a card to open it a step, Open editor for every field; fold acts and sequences with ▾; drag cards to reorder; right-click a card to edit or delete; hold the right mouse button and move to pan;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
     const I=L.blocks.get(b.id),isAct=b.kind==="act";
-    h+=`<section class="blk ${b.kind}${list?" ol":""}${M&&M.heads.has(b.id)?" hit-h":""}" style="--c:${I.color}">${blockHead(b,I,acts)}<div class="${list?"ol-body":"seqs"}">`;
+    h+=`<section class="blk ${b.kind}${list?" ol":""}${isFolded(b.id)?" folded":""}${M&&M.heads.has(b.id)?" hit-h":""}" style="--c:${I.color}">${blockHead(b,I,acts)}<div class="${list?"ol-body":"seqs"}">`;
     b.sequences.forEach((qq,qi)=>{
       const w=!list&&+qq.w>0?Math.min(640,Math.max(180,+qq.w)):0;
       const qcs=qq.color?`--c:${L.seqs.get(qq.id)};`:"";
-      h+=list?`<div class="ol-seq${M&&M.heads.has(qq.id)?" hit-h":""}"${qcs?` style="${qcs}"`:""}>`
-        :`<div class="seq${M&&M.heads.has(qq.id)?" hit-h":""}"${w||qcs?` style="${w?`width:${w}px;`:""}${qcs}"`:""}><span class="seq-grip" data-grip="seq" data-q="${qq.id}" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>`;
+      const qf=isAct&&isFolded(qq.id)?" folded":"";
+      h+=list?`<div class="ol-seq${qf}${M&&M.heads.has(qq.id)?" hit-h":""}"${qcs?` style="${qcs}"`:""}>`
+        :`<div class="seq${qf}${M&&M.heads.has(qq.id)?" hit-h":""}"${w||qcs?` style="${w?`width:${w}px;`:""}${qcs}"`:""}><span class="seq-grip" data-grip="seq" data-q="${qq.id}" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>`;
       if(isAct)h+=seqHead(b,qq,qi);
       h+=`<div class="scenes" data-drop="${qq.id}">${qq.scenes.map(s=>cardHTML(s,L.scenes.get(s.id),M,list)).join("")}<div class="add-row"><button class="add-scene" data-act="add-scene" data-q="${qq.id}">+ Scene</button>${isAct?`<button class="add-scene add-seq-after" data-act="add-seq-after" data-q="${qq.id}" title="Add a new sequence right after this one">+ Sequence</button>`:""}</div></div></div>`});
     h+=`</div></section>`;
@@ -311,7 +337,7 @@ window.addEventListener("popstate",()=>{if(histPushed){histPushed=false;if(openI
 /* Close the editor and give focus back to the card it was editing. */
 function shut(){const id=openId;openId=null;renderDrawer();renderBoard();renderArc();
   const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.focus({preventScroll:true})}
-function open(id,scroll,focus){const was=openId;openId=id;if(!was)pushHist();renderBoard();renderArc();
+function open(id,scroll,focus){unfoldTo(id);const was=openId;openId=id;if(!was)pushHist();renderBoard();renderArc();
   renderDrawer(focus||(TOUCH?"#dr-tag":"#d-title"));
   if(scroll){const c=root.querySelector(`.card[data-scene="${id}"]`);if(c)c.scrollIntoView({block:"nearest",inline:"center",behavior:SMOOTH})}}
 function navStep(dir){const L=layout().list,i=L.findIndex(x=>x.s.id===openId),n=L[i+dir];if(n)open(n.s.id,true)}
@@ -388,11 +414,18 @@ function onClick(e){
   const dot=e.target.closest(".dot");if(dot){open(dot.dataset.scene,true);return}
   const res=e.target.closest(".res");if(res){openResult(res);return}
   const a=e.target.closest("[data-act]");
-  if(!a){if(e.target.closest("input,textarea,select"))return;const c=e.target.closest(".card");if(c)open(c.dataset.scene);return}
+  if(!a){if(e.target.closest("input,textarea,select,label"))return;const c=e.target.closest(".card");if(c)toggleLv(c.dataset.scene);return}
   const act=a.dataset.act;
   if(act==="add-scene"){const f=findSeq(a.dataset.q),s=newScene();f.q.scenes.push(s);if(!openId)pushHist();openId=s.id;changed(true);renderArc();renderDrawer("#d-title")}
   else if(act==="view"){view=a.dataset.v;try{localStorage.setItem("spine.view",view)}catch(err){}renderBoard()}
   else if(act==="nav")navStep(+a.dataset.dir);
+  else if(act==="fold"){const id=a.dataset.id;fold.f.has(id)?fold.f.delete(id):fold.f.add(id);saveFold();renderBoard();const n=root.querySelector(`.fold[data-id="${id}"]`);if(n)n.focus({preventScroll:true})}
+  else if(act==="lvl"){const id=a.dataset.id;toggleLv(id);const n=root.querySelector(`.sc-fold[data-id="${id}"]`);if(n)n.focus({preventScroll:true})}
+  else if(act==="lvl-more"||act==="lvl-less"){const id=a.dataset.id;setLv(id,act==="lvl-more"?2:0);refreshCard(id);const n=root.querySelector(`.sc-fold[data-id="${id}"]`);if(n)n.focus({preventScroll:true})}
+  else if(act==="edit")open(a.dataset.id,false);
+  else if(act==="fold-all"){S.blocks.forEach(b=>fold.f.add(b.id));saveFold();renderBoard()}
+  else if(act==="fold-titles"){fold.f.clear();fold.l={};saveFold();renderBoard()}
+  else if(act==="fold-open"){fold.f.clear();S.blocks.forEach(b=>b.sequences.forEach(q=>q.scenes.forEach(x=>{if(!fold.l[x.id])fold.l[x.id]=1})));saveFold();renderBoard()}
   else if(act==="scolor"){const f=find(openId);if(!f)return;f.s.color=a.dataset.v;a.parentNode.innerHTML=swatchesHTML(f.s.color,"scolor","Automatic: use the sequence or act colour");
     q(".drawer").style.setProperty("--c",layout().scenes.get(f.s.id).color);changed();renderBoard()}
   else if(act==="color")showSwatchPop(a);
@@ -434,7 +467,7 @@ function bindInner(){
   board.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.target.classList.contains("card-title-in")){e.preventDefault();const n=e.target.parentNode.querySelector(".card-sum-in");if(n)n.focus()}});
   board.addEventListener("input",e=>{const t=e.target,k=t.dataset.f;if(!k)return;
     if(t.dataset.s){const f=find(t.dataset.s);if(!f)return;f.s[k]=t.value;
-      if(openId===f.s.id){const d=drawer.querySelector(k==="title"?"#d-title":"#d-summary");if(d){d.value=t.value;if(d.tagName==="TEXTAREA")grow(d)}}
+      if(openId===f.s.id){const d=drawer.querySelector({title:"#d-title",summary:"#d-summary",beat:"#d-beat",notes:"#d-notes"}[k]||"#none");if(d){d.value=t.value;if(d.tagName==="TEXTAREA")grow(d)}}
       if(t.tagName==="TEXTAREA")grow(t);changed(false,k!=="title");return}
     if(t.dataset.b)S.blocks.find(b=>b.id===t.dataset.b)[k]=t.value;else if(t.dataset.q)findSeq(t.dataset.q).q[k]=t.value;
     if(t.tagName==="TEXTAREA")grow(t);changed()});
@@ -504,7 +537,7 @@ function bindInner(){
     findTarget();lp.raf=requestAnimationFrame(tick)};
   const endLift=()=>{if(!lp)return;cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.el.classList.remove("dragging");
     document.body.classList.remove("lifting");clearMarks();lp=null};
-  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip],input,textarea"))return;
+  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip],input,textarea,button,label"))return;
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
   const onMove=e=>{if(!lp)return;const t=e.touches[0];
     if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
@@ -530,7 +563,7 @@ function bindInner(){
     else{el.style.transition="transform .18s ease-out";el.style.transform="";setTimeout(()=>{el.classList.remove("swiping");el.style.transition="";if(s.bg)s.bg.remove()},200)}};
   /* Mouse: press on a card and move it (6 px) to lift it; it follows the pointer; release to drop, Esc to cancel. */
   board.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse"||e.button!==0||lp)return;const c=e.target.closest(".card");
-    if(!c||e.target.closest("[data-grip],button,input,textarea,select"))return;lp={id:c.dataset.scene,el:c,x:e.clientX,y:e.clientY,active:false,mouse:true}});
+    if(!c||e.target.closest("[data-grip],button,input,textarea,select,label"))return;lp={id:c.dataset.scene,el:c,x:e.clientX,y:e.clientY,active:false,mouse:true}});
   const onPMove=e=>{if(!lp||!lp.mouse)return;
     if(!lp.active){if(Math.hypot(e.clientX-lp.x,e.clientY-lp.y)<6)return;lift();try{getSelection().removeAllRanges()}catch(err){}}
     lp.cx=e.clientX;lp.cy=e.clientY;lp.ghost.style.transform=`translate(${lp.cx-lp.x}px,${lp.cy-lp.y}px) rotate(1.5deg) scale(1.03)`;findTarget()};
@@ -578,9 +611,9 @@ function mount(el,state,o){
     if(((e.ctrlKey||e.metaKey)&&(k==="f"||k==="k"))||(k==="/"&&!typing&&!e.ctrlKey&&!e.metaKey)){
       const i=root&&root.querySelector("#f-search");if(i){e.preventDefault();i.focus();i.select()}}});
   if(root!==el){el.addEventListener("click",onClick);
-    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&c.classList.contains("card")&&e.target===c&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();deleteScene(c.dataset.scene);return}if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();open(c.dataset.scene,c.classList.contains("dot"))}})}
-  root=el;opts=o||{};S=normalize(state);openId=null;renderShell()}
-function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";renderShell()}
+    el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&c.classList.contains("card")&&e.target===c&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();deleteScene(c.dataset.scene);return}if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();if(c.classList.contains("dot"))open(c.dataset.scene,true);else toggleLv(c.dataset.scene)}})}
+  root=el;opts=o||{};S=normalize(state);openId=null;loadFold();renderShell()}
+function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";loadFold();renderShell()}
 function getState(){return S}
 
 return {mount,setState,getState,closeDrawer,normalize,blankState,exampleState,clone,esc,fmtDur}
