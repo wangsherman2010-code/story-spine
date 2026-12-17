@@ -178,10 +178,12 @@ function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
   const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
   const h=!list&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
-  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h||s.color?` style="${h?`height:${h}px;`:""}${s.color?`--c:${info.color}`:""}"`:""} tabindex="0" role="button" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
+  return `<article class="card${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h||s.color?` style="${h?`height:${h}px;`:""}${s.color?`--c:${info.color}`:""}"`:""} tabindex="0" role="${list?"group":"button"}" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
 <div class="card-top"><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span></div>
-<div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
-${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}
+${list?`<input class="ghost card-title-in" data-s="${s.id}" data-f="title" value="${esc(s.title)}" placeholder="Untitled scene" aria-label="Scene ${info.num} title" enterkeyhint="next" autocapitalize="sentences">
+<textarea class="ghost card-sum-in auto" data-s="${s.id}" data-f="summary" rows="1" placeholder="What happens" aria-label="Scene ${info.num}: what happens" autocapitalize="sentences">${esc(s.summary)}</textarea>`
+:`<div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>
+${s.summary?`<div class="card-sum">${esc(s.summary)}</div>`:""}`}
 <div class="card-foot"><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="dur">${fmtDur(s.dur)}</span></div>${media}</article>`}
 
 function blockHead(b,I,acts){const isAct=b.kind==="act";
@@ -197,7 +199,7 @@ function renderBoard(){
   const L=layout(),M=matches(),wrap=q(".board-wrap"),sl=wrap.scrollLeft,list=view==="list";
   const acts=S.blocks.filter(b=>b.kind==="act").length;let h="";
   wrap.classList.toggle("list",list);
-  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Click a scene to edit it; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
+  q(".view-hint").textContent=list?(TOUCH?"Tap a scene to edit it; press and hold a scene, then drag, to move it; slide a scene left to delete it. In the editor, use ‹ Prev / Next › (or swipe) to go card by card, and + Scene to add the next one.":"Type a scene's title and what happens right on the card; click elsewhere on it to open the full editor; drag it to move it; right-click it to edit or delete. In the editor, ‹ Prev / Next › go card by card and + Scene adds the next one.")
     :"Prologue, acts, sequences, scenes. "+(TOUCH?"Tap a card to open it; press and hold a card, then drag, to move it;":"Click a card to open it; drag cards to reorder; right-click a card to edit or delete; hold the right mouse button and move to pan;")+" drag the right edge of a column or the bottom edge of a card to resize it.";
   root.querySelectorAll('[data-act="view"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===view)));
   S.blocks.forEach((b,bi)=>{
@@ -297,7 +299,7 @@ function changed(structural,noArc){
 /* Typing in the editor only changes one card, so redraw just that card (the whole wall when a search is active). */
 function refreshCard(id){if(query){renderBoard();return}
   const el=root.querySelector(`.card[data-scene="${id}"]`),f=find(id);if(!el||!f){renderBoard();return}
-  const tmp=document.createElement("div");tmp.innerHTML=cardHTML(f.s,layout().scenes.get(id),null,view==="list");el.replaceWith(tmp.firstElementChild)}
+  const tmp=document.createElement("div");tmp.innerHTML=cardHTML(f.s,layout().scenes.get(id),null,view==="list");const n=tmp.firstElementChild;el.replaceWith(n);growAll(n)}
 function updateRuntime(){const L=layout(),tg=(+S.film.target||0)*60,diff=L.total-tg;
   q(".runtime").innerHTML=`Running time ${fmtDur(L.total)}${tg?` · ${diff>0?`<span class="over">${fmtDur(diff)} over</span>`:`${fmtDur(-diff)} under`}`:""} · ${L.list.length} scenes`}
 /* Phone Back button closes the editor instead of leaving the app. */
@@ -386,7 +388,7 @@ function onClick(e){
   const dot=e.target.closest(".dot");if(dot){open(dot.dataset.scene,true);return}
   const res=e.target.closest(".res");if(res){openResult(res);return}
   const a=e.target.closest("[data-act]");
-  if(!a){const c=e.target.closest(".card");if(c)open(c.dataset.scene);return}
+  if(!a){if(e.target.closest("input,textarea,select"))return;const c=e.target.closest(".card");if(c)open(c.dataset.scene);return}
   const act=a.dataset.act;
   if(act==="add-scene"){const f=findSeq(a.dataset.q),s=newScene();f.q.scenes.push(s);if(!openId)pushHist();openId=s.id;changed(true);renderArc();renderDrawer("#d-title")}
   else if(act==="view"){view=a.dataset.v;try{localStorage.setItem("spine.view",view)}catch(err){}renderBoard()}
@@ -429,7 +431,11 @@ function bindInner(){
     else return;
     changed()});
   q("#f-media").addEventListener("change",e=>{S.media=e.target.checked;changed(true)});
+  board.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.target.classList.contains("card-title-in")){e.preventDefault();const n=e.target.parentNode.querySelector(".card-sum-in");if(n)n.focus()}});
   board.addEventListener("input",e=>{const t=e.target,k=t.dataset.f;if(!k)return;
+    if(t.dataset.s){const f=find(t.dataset.s);if(!f)return;f.s[k]=t.value;
+      if(openId===f.s.id){const d=drawer.querySelector(k==="title"?"#d-title":"#d-summary");if(d){d.value=t.value;if(d.tagName==="TEXTAREA")grow(d)}}
+      if(t.tagName==="TEXTAREA")grow(t);changed(false,k!=="title");return}
     if(t.dataset.b)S.blocks.find(b=>b.id===t.dataset.b)[k]=t.value;else if(t.dataset.q)findSeq(t.dataset.q).q[k]=t.value;
     if(t.tagName==="TEXTAREA")grow(t);changed()});
   drawer.addEventListener("input",e=>{const t=e.target,f=find(openId);if(!f)return;const s=f.s,row=t.closest(".mi");
@@ -498,7 +504,7 @@ function bindInner(){
     findTarget();lp.raf=requestAnimationFrame(tick)};
   const endLift=()=>{if(!lp)return;cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.el.classList.remove("dragging");
     document.body.classList.remove("lifting");clearMarks();lp=null};
-  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip]"))return;
+  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip],input,textarea"))return;
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
   const onMove=e=>{if(!lp)return;const t=e.touches[0];
     if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
@@ -537,7 +543,7 @@ function bindInner(){
   document.addEventListener("touchmove",onMove,{passive:false});document.addEventListener("touchend",onEnd,{passive:false});document.addEventListener("touchcancel",onCancel);
   document.addEventListener("pointermove",onPMove);document.addEventListener("pointerup",onPUp);document.addEventListener("keydown",onPKey,true);
   /* Right-click (or the Menu key) on a card: Edit / Delete. Touch long-presses only suppress the browser menu. */
-  board.addEventListener("contextmenu",e=>{const c=e.target.closest(".card");if(!c)return;e.preventDefault();
+  board.addEventListener("contextmenu",e=>{const c=e.target.closest(".card");if(!c||e.target.closest("input,textarea"))return;e.preventDefault();
     if(TOUCH||lp||Date.now()-lastTouch<1500)return;
     let x=e.clientX,y=e.clientY;if(!x&&!y){const r=c.getBoundingClientRect();x=r.left+24;y=r.top+24}
     showCardMenu(c.dataset.scene,x,y)});
