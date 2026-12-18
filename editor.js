@@ -347,8 +347,45 @@ ${S.media?mediaHTML(s):`<div class="media-off"><p>Footage, audio and voice-over 
   if(focusSel){const el=d.querySelector(focusSel);if(el)el.focus({preventScroll:focusSel==="#dr-tag"})}}
 
 /* ---------- changes ---------- */
+/* ---------- undo / redo ----------
+   Every change goes through changed(), which keeps the plan as it was before. A burst of typing in one field is one step.
+   Steps are kept per plan while the app is open; a plan replaced by another device's version starts a fresh list. */
+const HIST_MAX=100,hists=new Map();let hist=null;
+function snapS(){const u=S.updatedAt;S.updatedAt=0;const t=JSON.stringify(S);S.updatedAt=u;return t}
+function initHist(){const now=snapS(),h=hists.get(S.id);hist=h&&h.last===now?h:{past:[],future:[],last:now};hist.key=null;hists.set(S.id,hist);syncHist()}
+function fieldKey(t){if(!t||!/^(INPUT|TEXTAREA)$/.test(t.tagName)||t.type==="checkbox")return null;const d=t.dataset;
+  return t.id?"#"+t.id:d.s?`[data-s="${d.s}"][data-f="${d.f}"]`:null}
+function record(){const now=snapS();if(now===hist.last)return;
+  const ev=window.event,typed=ev&&ev.type==="input",k=typed?fieldKey(ev.target):null,key=k&&k+"|"+openId,t=Date.now();
+  const same=key&&key===hist.key&&(ev.isComposing||(t-hist.at<1500&&t-hist.from<5000));
+  if(!same){hist.past.push(hist.last);if(hist.past.length>HIST_MAX)hist.past.shift();hist.from=t}
+  hist.future=[];hist.last=now;hist.key=key;hist.at=t;syncHist()}
+const canUndo=()=>!!(hist&&hist.past.length),canRedo=()=>!!(hist&&hist.future.length);
+function syncHist(){document.querySelectorAll("[data-hist]").forEach(b=>{b.disabled=b.dataset.hist==="undo"?!canUndo():!canRedo()})}
+function lifting(){return document.body.classList.contains("lifting")||!!root.querySelector(".swiping")}
+function undo(){step("past","future")}
+function redo(){step("future","past")}
+function step(from,to){if(!hist||!hist[from].length||lifting())return;
+  const old=S,was=openId,fk=root.contains(document.activeElement)?fieldKey(document.activeElement):null,y=window.scrollY,x=q(".board-wrap").scrollLeft;
+  hist[to].push(hist.last);hist.last=hist[from].pop();hist.key=null;
+  S=normalize(JSON.parse(hist.last));S.updatedAt=Date.now();query="";
+  openId=was&&find(was)?was:null;if(was&&!openId)popHist();
+  const at=whatChanged(old,S);if(at)at.open.forEach(id=>fold.f.delete(id));saveFold();
+  renderShell();q(".board-wrap").scrollLeft=x;window.scrollTo({top:y,behavior:"instant"});
+  if(fk){const f=root.querySelector(fk);if(f){f.focus({preventScroll:true});try{f.setSelectionRange(f.value.length,f.value.length)}catch(e){}}}
+  if(at){const n=root.querySelector(at.sel);if(n){const r=n.getBoundingClientRect();if(r.top<70||r.top>window.innerHeight-90||r.left<0||r.left>window.innerWidth-60)n.scrollIntoView({block:"center",inline:"center",behavior:"instant"});
+    n.classList.add("undone");setTimeout(()=>n.classList.remove("undone"),1600)}}
+  document.querySelectorAll(".toast").forEach(t=>t.remove());
+  syncHist();if(opts.onChange)opts.onChange(S)}
+/* Where to look after an undo: the act, sequence or scene that came back, else the first one that differs. */
+function whatChanged(a,b){const ix=st=>{const m=new Map();st.blocks.forEach(k=>{m.set(k.id,JSON.stringify([k.title,k.purpose,k.color]));
+      k.sequences.forEach(z=>{m.set(z.id,JSON.stringify([z.title,z.summary,z.color,k.id]));z.scenes.forEach((c,i)=>m.set(c.id,JSON.stringify([c,z.id,i])))})});return m};
+  const A=ix(a);let back=null,diff=null;const see=(id,v,sel,open)=>{if(!A.has(id))back=back||{sel,open};else if(A.get(id)!==v)diff=diff||{sel,open}};
+  const B=ix(b);b.blocks.forEach(k=>{see(k.id,B.get(k.id),`.blk:has([data-b="${k.id}"])`,[]);k.sequences.forEach(z=>{
+    see(z.id,B.get(z.id),k.kind==="act"?`.seq-h:has([data-q="${z.id}"])`:`.blk:has([data-b="${k.id}"])`,[k.id]);z.scenes.forEach(c=>see(c.id,B.get(c.id),`.card[data-scene="${c.id}"]`,[k.id,z.id]))})});
+  return back||diff}
 function changed(structural,noArc){
-  S.updatedAt=Date.now();
+  S.updatedAt=Date.now();record();
   if(structural){renderBoard();renderDrawer()}
   if(!noArc)renderArc();updateRuntime();if(query)renderResults();
   if(opts.onChange)opts.onChange(S)}
@@ -426,7 +463,10 @@ function showCardMenu(id,x,y){closeCardMenu();const f=find(id);if(!f)return;cons
 /* Delete a scene and offer Undo in a note (opts.notify is the app's toast). */
 function deleteScene(id){const f=find(id);if(!f)return;const info=layout().scenes.get(id),label="Deleted scene "+info.num+" “"+(f.s.title||"Untitled scene")+"”";
   const snap={qid:f.q.id,i:f.i,s:f.s};if(openId===id){openId=null;popHist()}f.q.scenes.splice(f.i,1);changed(true);
-  if(opts.notify)opts.notify(label,{label:"Undo",fn(){const tq=findSeq(snap.qid)||{q:S.blocks[0].sequences[0]};tq.q.scenes.splice(Math.min(snap.i,tq.q.scenes.length),0,snap.s);changed(true)}})}
+  deletedNote(label)}
+/* The note's Undo steps back to just before the delete, so it only works while that is still the latest change. */
+function deletedNote(label){if(!opts.notify)return;const h=hist,at=hist.last;
+  opts.notify(label,{label:"Undo",fn(){if(hist===h&&hist.last===at)undo();else opts.notify("You have made other changes since. Use ↶ Undo at the top to step back.")}})}
 function moveStep(dir){const f=find(openId);if(!f)return;const seqs=allSeqs(),qi=seqs.indexOf(f.q);
   if(dir<0){if(f.i>0)f.q.scenes.splice(f.i-1,0,f.q.scenes.splice(f.i,1)[0]);else if(qi>0)seqs[qi-1].scenes.push(f.q.scenes.splice(f.i,1)[0]);else return}
   else{if(f.i<f.q.scenes.length-1)f.q.scenes.splice(f.i+1,0,f.q.scenes.splice(f.i,1)[0]);else if(qi<seqs.length-1)seqs[qi+1].scenes.unshift(f.q.scenes.splice(f.i,1)[0]);else return}
@@ -469,9 +509,11 @@ function onClick(e){
   else if(act==="add-seq"){S.blocks.find(b=>b.id===a.dataset.b).sequences.push(newSeq());changed(true)}
   else if(act==="add-seq-after"){const f=findSeq(a.dataset.q),n=newSeq();f.b.sequences.splice(f.b.sequences.indexOf(f.q)+1,0,n);changed(true);
     const t=q("#qt-"+n.id);if(t){t.scrollIntoView({block:"center",inline:"center",behavior:SMOOTH});t.focus({preventScroll:true})}}
-  else if(act==="del-seq")arm(a,()=>{const f=findSeq(a.dataset.q);if(openId&&f.q.scenes.some(s=>s.id===openId))openId=null;f.b.sequences.splice(f.b.sequences.indexOf(f.q),1);changed(true)});
+  else if(act==="del-seq")arm(a,()=>{const f=findSeq(a.dataset.q),i=f.b.sequences.indexOf(f.q);if(openId&&f.q.scenes.some(s=>s.id===openId)){openId=null;popHist()}f.b.sequences.splice(i,1);changed(true);
+    deletedNote("Deleted sequence “"+(f.q.title||"Sequence "+(i+1))+"” ("+plural(f.q.scenes.length,"scene")+")")});
   else if(act==="add-act"){const i=S.blocks.findIndex(b=>b.id===a.dataset.after);S.blocks.splice(i+1,0,{id:uid(),kind:"act",title:"",purpose:"",sequences:[newSeq()]});changed(true)}
-  else if(act==="del-block")arm(a,()=>{const i=S.blocks.findIndex(b=>b.id===a.dataset.b);if(openId&&S.blocks[i].sequences.some(x=>x.scenes.some(s=>s.id===openId)))openId=null;S.blocks.splice(i,1);changed(true)});
+  else if(act==="del-block")arm(a,()=>{const i=S.blocks.findIndex(b=>b.id===a.dataset.b);if(openId&&S.blocks[i].sequences.some(x=>x.scenes.some(s=>s.id===openId))){openId=null;popHist()}const [b]=S.blocks.splice(i,1);changed(true);
+    deletedNote("Deleted act “"+(b.title||"Untitled act")+"” ("+plural(b.sequences.reduce((n,x)=>n+x.scenes.length,0),"scene")+")")});
   else if(act==="del-scene")arm(a,()=>{deleteScene(openId)});
   else if(act==="move")moveStep(+a.dataset.dir);
   else if(act==="close")closeDrawer();
@@ -658,15 +700,19 @@ function installPan(){
 
 function mount(el,state,o){
   if(!root)installPan();
+  if(!root)document.addEventListener("click",e=>{const b=e.target.closest("[data-hist]");if(b)b.dataset.hist==="undo"?undo():redo()});
   if(!root)document.addEventListener("keydown",e=>{
+    const z=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&!e.altKey&&(z==="z"||z==="y")&&!e.isComposing){const t=document.activeElement;
+      /* search, dialogs and the plans list keep the browser's own undo */
+      if(!(t&&/^(INPUT|TEXTAREA)$/.test(t.tagName)&&(t.id==="f-search"||!root.contains(t)))&&!document.querySelector("#overlay .modal")){e.preventDefault();z==="y"||e.shiftKey?redo():undo();return}}
     const k=e.key.toLowerCase(),typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName);
     if(((e.ctrlKey||e.metaKey)&&(k==="f"||k==="k"))||(k==="/"&&!typing&&!e.ctrlKey&&!e.metaKey)){
       const i=root&&root.querySelector("#f-search");if(i){e.preventDefault();i.focus();i.select()}}});
   if(root!==el){el.addEventListener("click",onClick);
     el.addEventListener("keydown",e=>{const c=e.target.closest&&e.target.closest(".card,.dot");if(c&&c.classList.contains("card")&&e.target===c&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();deleteScene(c.dataset.scene);return}if(c&&(e.key==="Enter"||e.key===" ")&&e.target===c){e.preventDefault();if(c.classList.contains("dot"))open(c.dataset.scene,true);else toggleLv(c.dataset.scene)}})}
-  root=el;opts=o||{};S=normalize(state);openId=null;loadFold();renderShell()}
-function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";loadFold();renderShell()}
+  root=el;opts=o||{};S=normalize(state);openId=null;loadFold();initHist();renderShell()}
+function setState(st){S=normalize(st);if(openId)popHist();openId=null;query="";loadFold();initHist();renderShell()}
 function getState(){return S}
 
-return {mount,setState,getState,closeDrawer,normalize,blankState,exampleState,clone,esc,fmtDur}
+return {mount,setState,getState,undo,redo,canUndo,canRedo,closeDrawer,normalize,blankState,exampleState,clone,esc,fmtDur}
 })();

@@ -470,3 +470,21 @@ body.panning,body.panning *{cursor:grabbing!important;user-select:none}
 .ol-card:has(.lv-voice){container-type:inline-size}
 @container (min-width:680px){.lv-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:28px;align-items:start}}
 @media (pointer:coarse){.lv-voice textarea{font-size:16px}}
+
+/* ===== v20 · undo / redo ===== */
+.histctl [data-hist=redo] svg{transform:scaleX(-1)}
+.histctl .btn:disabled{opacity:.35;cursor:default}
+.undone{animation:undone 1.6s ease-out}
+@keyframes undone{0%,40%{background-color:color-mix(in srgb,var(--hl) 45%,transparent)}}
+@media (prefers-reduced-motion:reduce){.undone{animation:none;outline:2px solid var(--c)}}
+.toast{width:max-content}
+@media (min-width:761px){#bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:12}}
+/* phones: the bar is too tall to stay on screen, so the arrows float at the bottom left once there is something to undo */
+@media (max-width:760px){
+  .histctl{position:fixed;z-index:13;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 14px);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.22)}
+  .histctl:not(:has(button:enabled)){display:none}
+  .histctl .btn{min-width:48px;min-height:44px}
+  .histctl .btn:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 45%,transparent)}
+  .toast{bottom:calc(env(safe-area-inset-bottom,0px) + 72px)}
+  .board-wrap{padding-bottom:64px}
+}

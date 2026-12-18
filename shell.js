@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const E=window.SpineEditor;
-const APP_VERSION="19"; // shown in the File menu; bump with each release (git tag v2, v3…)
+const APP_VERSION="20"; // shown in the File menu; bump with each release (git tag v2, v3…)
 const FILE_MODE=document.body.dataset.mode==="file";
 const APP_URL=FILE_MODE?(window.SPINE_APP_URL||""):location.href.split(/[?#]/)[0].replace(/index\.html$/,"");
 const FONT_LINK='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
@@ -30,6 +30,8 @@ function applyView(){
   document.querySelectorAll('[data-view="smaller"]').forEach(b=>b.disabled=ts<=TS_MIN+1e-6);
   document.querySelectorAll('[data-view="bigger"]').forEach(b=>b.disabled=ts>=TS_MAX-1e-6);
   document.querySelectorAll(".ts-val").forEach(s=>s.textContent=Math.round(ts*100)+"%")}
+const UNDO='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4 3.5 8l4 4M4 8h7.5a4.5 4.5 0 0 1 0 9H8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function histHTML(){return `<div class="viewctl histctl" role="group" aria-label="Undo and redo"><button class="btn sm icon" data-hist="undo" title="Undo (Ctrl+Z)" aria-label="Undo"${E.canUndo()?"":" disabled"}>${UNDO}</button><button class="btn sm icon" data-hist="redo" title="Redo (Ctrl+Y)" aria-label="Redo"${E.canRedo()?"":" disabled"}>${UNDO}</button></div>`}
 function viewCtlHTML(){return `<div class="viewctl" role="group" aria-label="Display"><button class="btn sm" data-view="smaller" title="Smaller text" aria-label="Smaller text">A−</button><button class="btn sm ts-val" data-view="reset" title="Reset text size">100%</button><button class="btn sm" data-view="bigger" title="Bigger text" aria-label="Bigger text">A+</button><button class="btn sm icon" data-view="theme"></button></div>`}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(!b)return;const k=b.dataset.view;
   if(k==="theme")LS.set("spine.theme",isDark()?"light":"dark");
@@ -218,7 +220,7 @@ function fileMode(){
   const rec={id:st.id,state:st,fileName:null};
   $("#bar").innerHTML=`<div class="appbar file-banner"><div class="appbar-in"><span class="brand">${LOGO}<span>Story Spine</span><small class="ver-badge" title="Story Spine version ${APP_VERSION}">v${APP_VERSION}</small></span>
 <span class="plan-name">Plan file</span><span class="hint" id="fm-status">${restored?"Showing edits you made earlier in this browser. Save a copy to keep them.":"Edits stay in this browser until you save a copy."}</span>
-<div class="bar-actions">${viewCtlHTML()}<button class="btn sm" data-sh="fm-export" title="Export as Word document">Export .docx</button><button class="btn sm primary" data-sh="fm-save">${FS?"Save…":"Save a copy"}</button>${/^https:\/\//.test(APP_URL)?`<a class="btn sm" href="${esc(APP_URL)}" target="_blank" rel="noopener">Open the app</a>`:""}</div></div></div>`;
+<div class="bar-actions">${histHTML()}${viewCtlHTML()}<button class="btn sm" data-sh="fm-export" title="Export as Word document">Export .docx</button><button class="btn sm primary" data-sh="fm-save">${FS?"Save…":"Save a copy"}</button>${/^https:\/\//.test(APP_URL)?`<a class="btn sm" href="${esc(APP_URL)}" target="_blank" rel="noopener">Open the app</a>`:""}</div></div></div>`;
   applyView();
   let saveT=null;const keep=()=>{clearTimeout(saveT);saveT=null;LS.set(key,rec.state)};
   addEventListener("pagehide",()=>{if(saveT)keep()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&saveT)keep()});
@@ -364,7 +366,7 @@ async function deletePlan(){
 /* ---------- app UI ---------- */
 /* About: version, what is new, and a manual update check. */
 let swReg=null,wantReload=false;
-const WHATS_NEW=["Voice over on the scene card: Show voice over opens an editable box beside the scene (below it on phones and in Wall view), with its reading time. Show all voice over opens every scene at once","Phone: pinch with two fingers to zoom anywhere, including on scene cards (a second finger cancels a drag or slide)","PC: the full editor floats beside the scene. Drag it by its top bar, resize it from the corner; it remembers where you put it (double-click the top bar to bring it back beside the scene). Pin to right docks it like before","New look: a document outline style (paper colours, serif headings). Fold acts and sequences with their ▾ arrow; scenes open step by step on the card (title → content → everything), with Open editor for every field","List view: type a scene's title and what happens right on the card, without opening the editor","Colours: pick a colour for an act or sequence (dot in its header) or a scene (Colour row in the editor); Auto keeps the usual colour","PC: hold the right mouse button and move to pan the plan in any direction (right-click without moving still opens the card menu)","Story arc: a small dot marks every minute between the numbered times","Export Word… button in the Plans panel too; the File menu scrolls when the window is short","File → Export as Word document: the whole plan as an editable .docx (acts, sequences, scenes, lengths, notes, footage, audio and VO)","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
+const WHATS_NEW=["Undo and redo for every change: the arrows at the top, or Ctrl+Z and Ctrl+Y. Deleting a sequence or an act now shows a note with Undo","Voice over on the scene card: Show voice over opens an editable box beside the scene (below it on phones and in Wall view), with its reading time. Show all voice over opens every scene at once","Phone: pinch with two fingers to zoom anywhere, including on scene cards (a second finger cancels a drag or slide)","PC: the full editor floats beside the scene. Drag it by its top bar, resize it from the corner; it remembers where you put it (double-click the top bar to bring it back beside the scene). Pin to right docks it like before","New look: a document outline style (paper colours, serif headings). Fold acts and sequences with their ▾ arrow; scenes open step by step on the card (title → content → everything), with Open editor for every field","List view: type a scene's title and what happens right on the card, without opening the editor","Colours: pick a colour for an act or sequence (dot in its header) or a scene (Colour row in the editor); Auto keeps the usual colour","PC: hold the right mouse button and move to pan the plan in any direction (right-click without moving still opens the card menu)","Story arc: a small dot marks every minute between the numbered times","Export Word… button in the Plans panel too; the File menu scrolls when the window is short","File → Export as Word document: the whole plan as an editable .docx (acts, sequences, scenes, lengths, notes, footage, audio and VO)","PC: click, hold and move a scene card to move it (Wall and List view); right-click a card to edit or delete it; Delete key deletes the selected card","Slide-to-delete now works with slow slides and after holding a card first","Version badge in the top bar, this About window, and automatic update checks when you return to the app","Slide a scene card left (List view, phone) to delete it; a note offers Undo","+ Sequence button after each sequence","Press and hold a scene card, then drag, to move it","Bigger tap targets, clearer colours and borders, faster typing"];
 function aboutModal(){showModal(`<h3>Story Spine</h3><p>Version <b>${APP_VERSION}</b> · plan your documentary’s structure on PC and phone.</p>
 <p><b>Recent changes</b></p><ol>${WHATS_NEW.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol>
 <p class="note" id="upd-note">If something new is missing, check for updates. Your plans are not affected.</p>
@@ -384,7 +386,7 @@ function renderBarShell(){
 <span class="plan-name" id="plan-name"></span>
 <button class="sync-pill" id="sync-pill" data-sh="pill"><i></i><span></span></button>
 <div class="bar-actions">
-  ${viewCtlHTML()}
+  ${histHTML()}${viewCtlHTML()}
   <button class="btn sm primary" data-sh="save" title="Save (Ctrl+S)">Save</button>
   <div class="menu"><button class="btn sm" data-sh="menu" aria-expanded="false">File</button>
     <div class="menu-pop" id="file-menu" hidden>
