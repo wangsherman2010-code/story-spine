@@ -30,7 +30,6 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;",
 function fmtDur(sec){sec=Math.max(0,Math.round(sec||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function fmtTC(sec){sec=Math.max(0,Math.round(sec||0));return [Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(n=>String(n).padStart(2,"0")).join(":")}
 function parseDur(t){const p=String(t).trim().split(":");if(!p.every(x=>/^\d+$/.test(x))||p.length>3)return null;return p.reduce((a,x)=>a*60+(+x),0)}
-function words(t){return (String(t||"").trim().match(/\S+/g)||[]).length}
 
 function newScene(){return {id:uid(),title:"",summary:"",location:"",dur:120,intensity:5,beat:"",notes:"",footage:[],audio:[],vo:""}}
 function newSeq(){return {id:uid(),title:"",summary:"",scenes:[newScene()]}}
@@ -127,7 +126,7 @@ function renderShell(){
   <div class="arc-box"><div class="arc"></div></div>
 </section>
 <section>
-  <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><div class="foldbar" role="group" aria-label="Fold"><button type="button" class="btn sm" data-act="fold-all">Fold all</button><button type="button" class="btn sm" data-act="fold-titles">Titles only</button><button type="button" class="btn sm" data-act="fold-open">Show all</button></div><p class="hint view-hint"></p></div>
+  <div class="panel-h"><h2>Structure</h2><div class="viewtog" role="group" aria-label="Layout"><button data-act="view" data-v="wall">Wall</button><button data-act="view" data-v="list">List</button></div><div class="foldbar" role="group" aria-label="Fold"><button type="button" class="btn sm" data-act="fold-all">Fold all</button><button type="button" class="btn sm" data-act="fold-titles">Titles only</button><button type="button" class="btn sm" data-act="fold-open">Show all</button><button type="button" class="btn sm" data-act="vo-all">Show all voice over</button></div><p class="hint view-hint"></p></div>
   <div class="board-wrap"><div class="board"></div></div>
 </section>
 </main>
@@ -176,12 +175,17 @@ function renderBanner(){q(".banner-slot").innerHTML=S.example?`<div class="banne
 
 /* Folding: which acts / sequences are folded and how far each scene card is opened (0 title, 1 content, 2 everything).
    Kept per plan in this browser only; it never changes the plan itself. */
-let fold={f:new Set(),l:{}};
-function loadFold(){fold={f:new Set(),l:{}};try{const v=JSON.parse(localStorage.getItem("spine.fold."+S.id)||"null");if(v){fold.f=new Set(Array.isArray(v.f)?v.f:[]);fold.l=v.l&&typeof v.l==="object"?v.l:{}}}catch(e){}}
-function saveFold(){try{localStorage.setItem("spine.fold."+S.id,JSON.stringify({f:[...fold.f],l:fold.l}))}catch(e){}}
+let fold={f:new Set(),l:{},v:{}};   /* v: scenes whose voice-over box is showing */
+function loadFold(){fold={f:new Set(),l:{},v:{}};try{const v=JSON.parse(localStorage.getItem("spine.fold."+S.id)||"null");if(v){fold.f=new Set(Array.isArray(v.f)?v.f:[]);fold.l=v.l&&typeof v.l==="object"?v.l:{};fold.v=v.v&&typeof v.v==="object"?v.v:{}}}catch(e){}}
+function saveFold(){try{localStorage.setItem("spine.fold."+S.id,JSON.stringify({f:[...fold.f],l:fold.l,v:fold.v}))}catch(e){}}
 const isFolded=id=>!query&&fold.f.has(id);
 const lvOf=id=>Math.min(2,Math.max(0,fold.l[id]|0));
 function setLv(id,v){if(v)fold.l[id]=v;else delete fold.l[id];saveFold()}
+const voOn=id=>S.media&&!!fold.v[id];
+const allScenes=()=>S.blocks.flatMap(b=>b.sequences.flatMap(q=>q.scenes));
+const allVoOn=()=>{const a=allScenes();return a.length>0&&!fold.f.size&&a.every(x=>voOn(x.id)&&lvOf(x.id)>0)};
+function syncVoAll(){const b=root.querySelector('[data-act="vo-all"]');if(!b)return;b.hidden=!S.media;b.textContent=allVoOn()?"Hide all voice over":"Show all voice over"}
+function voBtn(s){if(!S.media)return "";const on=voOn(s.id);return `<button type="button" class="btn sm" data-act="vo" data-id="${s.id}" aria-expanded="${on}">${on?"Hide voice over":s.vo.trim()?"Show voice over":"Add voice over"}</button>`}
 const CHEV='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function foldBtn(id,label,folded){return `<button type="button" class="fold" data-act="fold" data-id="${id}" aria-expanded="${!folded}" aria-label="${folded?"Unfold":"Fold"} ${esc(label)}" title="${folded?"Unfold":"Fold"}">${CHEV}</button>`}
 const plural=(n,w)=>n+" "+w+(n===1?"":"s");
@@ -190,25 +194,25 @@ function toggleLv(id){const l=lvOf(id);setLv(id,l?0:1);refreshCard(id)}
 function cardHTML(s,info,M,list){
   const hl=M?(M.ids.has(s.id)?" hit":" dim"):"";
   const media=S.media?`<div class="chips"><span class="chip${s.footage.length?" on":""}">${s.footage.length} footage</span><span class="chip${s.audio.length?" on":""}">${s.audio.length} audio</span><span class="chip${s.vo.trim()?" on":""}">VO</span></div>`:"";
-  const lv=lvOf(s.id),h=!list&&lv===1&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
+  const lv=lvOf(s.id),vo=lv>0&&voOn(s.id),h=!list&&lv===1&&!vo&&+s.h>0?Math.min(900,Math.max(70,+s.h)):0;
   const txt=(v,ph)=>v?esc(v):`<span class="ph">${ph}</span>`;
   const field=(k,label,ph)=>list?`<label class="lv-f"><span>${label}</span><textarea class="ghost auto" data-s="${s.id}" data-f="${k}" rows="1" placeholder="${ph}" aria-label="Scene ${info.num}: ${label}">${esc(s[k])}</textarea></label>`
     :(s[k]?`<div class="lv-f"><span>${label}</span><div>${esc(s[k])}</div></div>`:"");
   const metaBits=[s.location&&`<span>${esc(s.location)}</span>`,`<span>${fmtDur(s.dur)}</span>`,`<span>intensity ${s.intensity}/10</span>`].filter(Boolean).join("");
   const prod=S.media?[s.footage.length?`<div class="lv-f"><span>Footage</span><div>${s.footage.map(f=>esc([f.type,f.desc,f.ref].filter(Boolean).join(" · "))).join("<br>")}</div></div>`:"",
     s.audio.length?`<div class="lv-f"><span>Audio</span><div>${s.audio.map(a=>esc([a.type,a.desc].filter(Boolean).join(" · "))).join("<br>")}</div></div>`:"",
-    s.vo.trim()?`<div class="lv-f"><span>Voice-over</span><div class="lv-vo">“${esc(s.vo.trim())}”</div></div>`:""].join(""):"";
+    s.vo.trim()&&!vo?`<div class="lv-f"><span>Voice-over</span><div class="lv-vo">“${esc(s.vo.trim())}”</div></div>`:""].join(""):"";
   const L1=lv>=1?`${list?`<textarea class="ghost card-sum-in auto" data-s="${s.id}" data-f="summary" rows="1" placeholder="What happens" aria-label="Scene ${info.num}: what happens" autocapitalize="sentences">${esc(s.summary)}</textarea>`
       :`<div class="card-sum">${txt(s.summary,"No summary yet")}</div>`}
 <div class="lv-meta">${metaBits}</div>${media}
-${lv===1?`<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-more" data-id="${s.id}">More: purpose, notes${S.media?", production":""}</button><button type="button" class="btn sm" data-act="edit" data-id="${s.id}">Open editor</button></div>`:""}`:"";
+${lv===1?`<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-more" data-id="${s.id}">More: purpose, notes${S.media?", production":""}</button><button type="button" class="btn sm" data-act="edit" data-id="${s.id}">Open editor</button>${voBtn(s)}</div>`:""}`:"";
   const L2=lv>=2?`<div class="lv2">${field("beat","Why this scene is here","Story beat or purpose")}${field("notes","Notes","Shooting ideas, open questions")}${prod}
-<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-less" data-id="${s.id}">Less</button><button type="button" class="btn sm primary" data-act="edit" data-id="${s.id}">Open full editor</button></div></div>`:"";
+<div class="lv-acts"><button type="button" class="btn sm" data-act="lvl-less" data-id="${s.id}">Less</button><button type="button" class="btn sm primary" data-act="edit" data-id="${s.id}">Open full editor</button>${voBtn(s)}</div></div>`:"";
   return `<article class="card lv${lv}${list?" ol-card":""}${openId===s.id?" sel":""}${hl}${h?" sized":""}"${h||s.color?` style="${h?`height:${h}px;`:""}${s.color?`--c:${info.color}`:""}"`:""} tabindex="0" role="${list?"group":"button"}" data-scene="${s.id}" aria-label="Scene ${info.num}: ${esc(s.title||"Untitled")}">${list?"":'<span class="card-grip" data-grip="card" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>'}
 <div class="card-top"><button type="button" class="fold sc-fold" data-act="lvl" data-id="${s.id}" aria-expanded="${lv>0}" aria-label="${lv?"Show less":"Show more"} of scene ${info.num}" title="${lv?"Show less":"Show more"}">${CHEV}</button><span class="num">${info.num}</span><span class="tc">${fmtTC(info.start)}</span><span class="card-sp"></span><span class="meter" title="Intensity ${s.intensity}/10"><i style="width:${s.intensity*10}%"></i></span><span class="dur">${fmtDur(s.dur)}</span></div>
 ${list?`<input class="ghost card-title-in" data-s="${s.id}" data-f="title" value="${esc(s.title)}" placeholder="Untitled scene" aria-label="Scene ${info.num} title" enterkeyhint="next" autocapitalize="sentences">`
 :`<div class="card-title">${s.title?esc(s.title):'<span class="ph">Untitled scene</span>'}</div>`}
-${L1}${L2}</article>`}
+${vo?`<div class="lv-split"><div class="lv-main">${L1}${L2}</div><div class="lv-voice"><div class="lv-voice-h"><span>Voice over</span><span class="vo-slot">${voMeta(s)}</span></div><textarea class="auto" data-s="${s.id}" data-f="vo" rows="3" placeholder="VO script for this scene" aria-label="Scene ${info.num}: voice over" autocapitalize="sentences">${esc(s.vo)}</textarea></div></div>`:L1+L2}</article>`}
 
 function blockHead(b,I,acts){const isAct=b.kind==="act";
   return `<header class="blk-h"><div class="blk-tag"><span class="blk-name">${foldBtn(b.id,I.label,isFolded(b.id))}${swBtn("b",b.id,b.color,I.label)}${I.label}</span><span class="tc">${fmtTC(I.start)}–${fmtTC(I.end)}</span></div>
@@ -241,7 +245,7 @@ function renderBoard(){
     h+=`</div></section>`;
     const next=S.blocks[bi+1];
     if(isAct&&(!next||next.kind!=="act"))h+=`<button class="add-act" data-act="add-act" data-after="${b.id}">+ Act</button>`});
-  q(".board").innerHTML=h;if(!list)wrap.scrollLeft=sl;growAll(q(".board"))}
+  q(".board").innerHTML=h;if(!list)wrap.scrollLeft=sl;growAll(q(".board"));syncVoAll()}
 
 function smooth(p){if(p.length<2)return "";let d=`M${p[0][0]},${p[0][1]}`;
   for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],e=p[i+2]||c;
@@ -285,8 +289,10 @@ function renderArc(){
   el.innerHTML=`<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Story arc: scene intensity over running time">${g}</svg>`}
 
 function segHTML(v){let h="";for(let i=1;i<=10;i++)h+=`<button type="button" data-act="int" data-v="${i}" class="${i<=v?"on":""}" aria-pressed="${i===v}">${i}</button>`;return h}
-function voMeta(s){const n=words(s.vo),sec=Math.round(n/150*60),long=s.dur&&sec>s.dur;
-  return `<span class="vo-meta${long?" warn":""}">${n} words · ~${fmtDur(sec)} read${long?" · longer than the scene":""}</span>`}
+/* Chinese, Japanese and Korean have no spaces: count characters (about 240 a minute), other text by words (150 a minute). */
+const CJK=/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
+function voMeta(s){const t=String(s.vo||""),c=(t.match(CJK)||[]).length,n=(t.replace(CJK," ").match(/[\p{L}\p{N}][^\s]*/gu)||[]).length,sec=Math.round(c/240*60+n/150*60),long=s.dur&&sec>s.dur;
+  return `<span class="vo-meta${long?" warn":""}">${c?plural(c,"character")+(n?" + "+plural(n,"word"):""):plural(n,"word")} · ~${fmtDur(sec)} read${long?" · longer than the scene":""}</span>`}
 function itemRow(list,it,i){const types=list==="footage"?FT:AT;
   return `<div class="mi" data-list="${list}" data-i="${i}"><select id="${list}-t-${it.id}" data-k="type" aria-label="Type">${types.map(t=>`<option${t===it.type?" selected":""}>${t}</option>`).join("")}</select><input id="${list}-d-${it.id}" data-k="desc" value="${esc(it.desc)}" placeholder="${list==="footage"?"What we see":"What we hear"}" aria-label="Description"><button class="x" data-act="del-item" aria-label="Remove">×</button>${list==="footage"?`<input class="ref" id="${list}-r-${it.id}" data-k="ref" value="${esc(it.ref)}" placeholder="Clip name, file or source" aria-label="Clip reference">`:""}</div>`}
 function mediaHTML(s){
@@ -349,7 +355,7 @@ function changed(structural,noArc){
 /* Typing in the editor only changes one card, so redraw just that card (the whole wall when a search is active). */
 function refreshCard(id){if(query){renderBoard();return}
   const el=root.querySelector(`.card[data-scene="${id}"]`),f=find(id);if(!el||!f){renderBoard();return}
-  const tmp=document.createElement("div");tmp.innerHTML=cardHTML(f.s,layout().scenes.get(id),null,view==="list");const n=tmp.firstElementChild;el.replaceWith(n);growAll(n)}
+  const tmp=document.createElement("div");tmp.innerHTML=cardHTML(f.s,layout().scenes.get(id),null,view==="list");const n=tmp.firstElementChild;el.replaceWith(n);growAll(n);syncVoAll()}
 function updateRuntime(){const L=layout(),tg=(+S.film.target||0)*60,diff=L.total-tg;
   q(".runtime").innerHTML=`Running time ${fmtDur(L.total)}${tg?` · ${diff>0?`<span class="over">${fmtDur(diff)} over</span>`:`${fmtDur(-diff)} under`}`:""} · ${L.list.length} scenes`}
 /* Phone Back button closes the editor instead of leaving the app. */
@@ -447,6 +453,9 @@ function onClick(e){
   else if(act==="lvl"){const id=a.dataset.id;toggleLv(id);const n=root.querySelector(`.sc-fold[data-id="${id}"]`);if(n)n.focus({preventScroll:true})}
   else if(act==="lvl-more"||act==="lvl-less"){const id=a.dataset.id;setLv(id,act==="lvl-more"?2:0);refreshCard(id);const n=root.querySelector(`.sc-fold[data-id="${id}"]`);if(n)n.focus({preventScroll:true})}
   else if(act==="edit")open(a.dataset.id,false);
+  else if(act==="vo"){const id=a.dataset.id,on=!fold.v[id],f=find(id);if(on)fold.v[id]=1;else delete fold.v[id];saveFold();refreshCard(id);syncVoAll();
+    const c=root.querySelector(`.card[data-scene="${id}"]`),n=c&&c.querySelector(on&&f&&!f.s.vo.trim()?'.lv-voice textarea':'[data-act="vo"]');if(n)n.focus({preventScroll:true})}
+  else if(act==="vo-all"){if(allVoOn())fold.v={};else{fold.f.clear();allScenes().forEach(x=>{fold.v[x.id]=1;if(!fold.l[x.id])fold.l[x.id]=1})}saveFold();renderBoard()}
   else if(act==="fold-all"){S.blocks.forEach(b=>fold.f.add(b.id));saveFold();renderBoard()}
   else if(act==="fold-titles"){fold.f.clear();fold.l={};saveFold();renderBoard()}
   else if(act==="fold-open"){fold.f.clear();S.blocks.forEach(b=>b.sequences.forEach(q=>q.scenes.forEach(x=>{if(!fold.l[x.id])fold.l[x.id]=1})));saveFold();renderBoard()}
@@ -492,7 +501,9 @@ function bindInner(){
   board.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.target.classList.contains("card-title-in")){e.preventDefault();const n=e.target.parentNode.querySelector(".card-sum-in");if(n)n.focus()}});
   board.addEventListener("input",e=>{const t=e.target,k=t.dataset.f;if(!k)return;
     if(t.dataset.s){const f=find(t.dataset.s);if(!f)return;f.s[k]=t.value;
-      if(openId===f.s.id){const d=drawer.querySelector({title:"#d-title",summary:"#d-summary",beat:"#d-beat",notes:"#d-notes"}[k]||"#none");if(d){d.value=t.value;if(d.tagName==="TEXTAREA")grow(d)}}
+      if(openId===f.s.id){const d=drawer.querySelector({title:"#d-title",summary:"#d-summary",beat:"#d-beat",notes:"#d-notes",vo:"#d-vo"}[k]||"#none");if(d){d.value=t.value;if(d.tagName==="TEXTAREA")grow(d)}}
+      if(k==="vo"){const c=t.closest(".card"),m=voMeta(f.s);c.querySelector(".vo-slot").innerHTML=m;const ch=c.querySelector(".chips .chip:last-child");if(ch)ch.classList.toggle("on",!!t.value.trim());
+        if(openId===f.s.id){const v=drawer.querySelector(".vo-slot");if(v)v.innerHTML=m}}
       if(t.tagName==="TEXTAREA")grow(t);changed(false,k!=="title");return}
     if(t.dataset.b)S.blocks.find(b=>b.id===t.dataset.b)[k]=t.value;else if(t.dataset.q)findSeq(t.dataset.q).q[k]=t.value;
     if(t.tagName==="TEXTAREA")grow(t);changed()});
