@@ -180,7 +180,7 @@ body.lifting{user-select:none;-webkit-user-select:none;cursor:grabbing}
 body.lifting *{cursor:grabbing!important}
 .card{-webkit-touch-callout:none}
 .board-wrap.list .scenes{position:relative}
-.ol-card{touch-action:pan-y}
+.ol-card{touch-action:pan-y pinch-zoom}
 .card.swiping{z-index:1}
 .swipe-bg{position:absolute;left:0;right:0;z-index:0;border-radius:6px;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;font-weight:600;font-size:13px;background:color-mix(in srgb,var(--warn) 16%,var(--card));color:var(--warn)}
 .swipe-bg.armed{background:var(--warn);color:var(--panel)}

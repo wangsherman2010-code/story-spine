@@ -577,9 +577,10 @@ function bindInner(){
     findTarget();lp.raf=requestAnimationFrame(tick)};
   const endLift=()=>{if(!lp)return;cancelAnimationFrame(lp.raf);if(lp.ghost)lp.ghost.remove();lp.el.classList.remove("dragging");
     document.body.classList.remove("lifting");clearMarks();lp=null};
-  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip],input,textarea,button,label"))return;
+  board.addEventListener("touchstart",e=>{lastTouch=Date.now();if(e.touches.length>1){if(lp)onCancel();return}  /* a second finger = pinch zoom: drop any drag or slide */
+    if(lp||e.touches.length!==1)return;const c=e.target.closest(".card");if(!c||e.target.closest("[data-grip],input,textarea,button,label"))return;
     const t=e.touches[0];lp={id:c.dataset.scene,el:c,x:t.clientX,y:t.clientY,active:false};lp.timer=setTimeout(lift,420)},{passive:true});
-  const onMove=e=>{if(!lp)return;const t=e.touches[0];
+  const onMove=e=>{if(!lp)return;if(e.touches.length>1){onCancel();return}const t=e.touches[0];
     if(!lp.active){const dx=t.clientX-lp.x,dy=t.clientY-lp.y;
       if(lp.swipe){if(e.cancelable)e.preventDefault();swipeMove(dx);return}
       if(Math.hypot(dx,dy)<=10)return;              /* still deciding: tiny jitter */
