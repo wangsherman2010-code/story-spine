@@ -294,12 +294,35 @@ function mediaHTML(s){
 <div class="mlist"><div class="mh"><span>Footage</span><button class="btn sm" data-act="add-item" data-list="footage">+ Footage</button></div>${s.footage.map((it,i)=>itemRow("footage",it,i)).join("")||'<p class="empty">No footage listed yet.</p>'}</div>
 <div class="mlist"><div class="mh"><span>Audio</span><button class="btn sm" data-act="add-item" data-list="audio">+ Audio</button></div>${s.audio.map((it,i)=>itemRow("audio",it,i)).join("")||'<p class="empty">No audio listed yet.</p>'}</div>
 <div class="mlist"><div class="mh"><span>Voice-over</span><span class="vo-slot">${voMeta(s)}</span></div><textarea id="d-vo" data-f="vo" rows="3" class="vo auto" placeholder="VO script for this scene">${esc(s.vo)}</textarea></div></div>`}
+/* On a PC the full editor floats beside the scene it edits: drag it by its top bar, resize it from the corner.
+   It remembers where you put it (double-click the top bar to send it back beside the scene). Pin docks it to the right edge.
+   Phones and narrow windows keep the side panel. */
+const ED_MIN_W=340,ED_MIN_H=320;
+function edMode(){try{return localStorage.getItem("spine.edmode")==="dock"?"dock":"float"}catch(e){return "float"}}
+function canFloat(){return !TOUCH&&window.innerWidth>=900}
+function edPos(){try{const p=JSON.parse(localStorage.getItem("spine.edpos")||"null");return p&&isFinite(p.x)&&isFinite(p.y)?p:null}catch(e){return null}}
+function saveEdPos(d){const r=d.getBoundingClientRect();try{localStorage.setItem("spine.edpos",JSON.stringify({x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}))}catch(e){}}
+function clampEd(d,x,y,w,h){const W=window.innerWidth,H=window.innerHeight;
+  w=Math.min(Math.max(ED_MIN_W,w),W-24);h=Math.min(Math.max(ED_MIN_H,h),H-24);
+  x=Math.min(Math.max(12,x),W-w-12);y=Math.min(Math.max(12,y),H-h-12);
+  Object.assign(d.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"})}
+function placeBeside(d){const W=window.innerWidth,H=window.innerHeight,w=Math.min(440,W-24),h=Math.min(680,H-24);
+  const c=root.querySelector(`.card[data-scene="${openId}"]`),r=c?c.getBoundingClientRect():null;let x=W-w-12,y=Math.round((H-h)/2);
+  if(r){if(r.right+16+w<=W-12)x=r.right+16;else if(r.left-16-w>=12)x=r.left-16-w;else x=W-w-12;y=r.top-48}
+  clampEd(d,x,y,w,h)}
+function applyFloat(d,justOpened){
+  const fl=canFloat()&&edMode()==="float";d.classList.toggle("float",fl);
+  const pin=d.querySelector('[data-act="pin"]');if(pin){pin.hidden=!canFloat();pin.textContent=fl?"Pin to right":"Float";pin.title=fl?"Dock the editor to the right edge":"Let the editor float beside the scene"}
+  if(!fl){d.removeAttribute("style");d.style.setProperty("--c",layout().scenes.get(openId)?.color||"var(--ink)");return}
+  if(!justOpened)return;
+  const p=edPos();if(p)clampEd(d,p.x,p.y,p.w||440,p.h||640);else placeBeside(d)}
 function renderDrawer(focusSel){
   const d=q(".drawer");const f=openId&&find(openId);
   if(!f){openId=null;d.hidden=true;d.innerHTML="";return}
+  const wasHidden=d.hidden;
   const s=f.s,L=layout(),info=L.scenes.get(s.id),idx=L.list.indexOf(info),n=L.list.length;
   d.style.setProperty("--c",info.color);d.hidden=false;
-  d.innerHTML=`<div class="dr-h"><div><div class="dr-tag" id="dr-tag" tabindex="-1">${info.blockLabel}${info.seqLabel?" · "+info.seqLabel:""} · Scene ${info.num}</div><div class="tc d-tc">${fmtTC(info.start)} – ${fmtTC(info.start+(s.dur||0))}</div></div><button class="x big" data-act="close" aria-label="Close editor">×</button></div>
+  d.innerHTML=`<div class="dr-h"><div><div class="dr-tag" id="dr-tag" tabindex="-1">${info.blockLabel}${info.seqLabel?" · "+info.seqLabel:""} · Scene ${info.num}</div><div class="tc d-tc">${fmtTC(info.start)} – ${fmtTC(info.start+(s.dur||0))}</div></div><button type="button" class="btn sm dr-pin" data-act="pin" hidden>Pin to right</button><button class="x big" data-act="close" aria-label="Close editor">×</button></div>
 <div class="dr-body">
 <label class="fld"><span>Scene title</span><input class="d-title" id="d-title" data-f="title" value="${esc(s.title)}" placeholder="Name the scene" enterkeyhint="next" autocapitalize="sentences"></label>
 <label class="fld"><span>What happens</span><textarea id="d-summary" data-f="summary" rows="3" class="auto" placeholder="What the audience sees and learns" autocapitalize="sentences">${esc(s.summary)}</textarea></label>
@@ -313,6 +336,7 @@ ${S.media?mediaHTML(s):`<div class="media-off"><p>Footage, audio and voice-over 
 <div class="dr-actions"><span class="dr-al">Move</span><button class="btn sm" data-act="move" data-dir="-1">← Earlier</button><button class="btn sm" data-act="move" data-dir="1">Later →</button><span class="sp"></span><button class="btn sm danger" data-act="del-scene" data-confirm="Tap again to delete">Delete scene</button></div>
 </div>
 <nav class="dr-nav" aria-label="Go card by card"><button class="btn" data-act="nav" data-dir="-1"${idx<=0?" disabled":""} aria-label="Previous scene">‹ Prev</button><span class="dr-pos">${idx+1} / ${n}</span><button class="btn" data-act="nav" data-dir="1"${idx>=n-1?" disabled":""} aria-label="Next scene">Next ›</button><button class="btn primary" data-act="add-after" title="Add a new scene right after this one">+ Scene</button></nav>`;
+  applyFloat(d,wasHidden);
   growAll(d);
   if(focusSel){const el=d.querySelector(focusSel);if(el)el.focus({preventScroll:focusSel==="#dr-tag"})}}
 
@@ -442,6 +466,7 @@ function onClick(e){
   else if(act==="del-scene")arm(a,()=>{deleteScene(openId)});
   else if(act==="move")moveStep(+a.dataset.dir);
   else if(act==="close")closeDrawer();
+  else if(act==="pin"){try{localStorage.setItem("spine.edmode",edMode()==="float"?"dock":"float")}catch(err){}applyFloat(q(".drawer"),true)}
   else if(act==="media-on"){S.media=true;q("#f-media").checked=true;changed(true)}
   else if(act==="add-item"){const f=find(openId),list=a.dataset.list,it={id:uid(),type:list==="footage"?FT[1]:AT[0],desc:"",ref:""};f.s[list].push(it);changed();renderBoard();renderDrawer(`#${list}-d-${it.id}`)}
   else if(act==="del-item"){const row=a.closest(".mi"),f=find(openId);f.s[row.dataset.list].splice(+row.dataset.i,1);changed();renderBoard();renderDrawer()}
@@ -480,6 +505,21 @@ function bindInner(){
     if(t.tagName==="TEXTAREA")grow(t);
     if(k==="dur"){changed();renderBoard()}         /* length shifts every later timecode */
     else{changed(false,k!=="title");refreshCard(s.id)}});
+  let edDrag=null,edSize=null;
+  drawer.addEventListener("pointerdown",e=>{if(!drawer.classList.contains("float")||e.button!==0)return;
+    const r=drawer.getBoundingClientRect();edSize={w:r.width,h:r.height};
+    if(!e.target.closest(".dr-h")||e.target.closest("button,input,textarea,select"))return;
+    e.preventDefault();edDrag={dx:e.clientX-r.left,dy:e.clientY-r.top,w:r.width,h:r.height};drawer.classList.add("moving");
+    const mv=ev=>{clampEd(drawer,ev.clientX-edDrag.dx,ev.clientY-edDrag.dy,edDrag.w,edDrag.h)};
+    const up=()=>{document.removeEventListener("pointermove",mv);document.removeEventListener("pointerup",up);drawer.classList.remove("moving");edDrag=null;saveEdPos(drawer)};
+    document.addEventListener("pointermove",mv);document.addEventListener("pointerup",up)});
+  document.addEventListener("pointerup",()=>{if(!edSize||!drawer.classList.contains("float"))return;const r=drawer.getBoundingClientRect();
+    if(Math.abs(r.width-edSize.w)>2||Math.abs(r.height-edSize.h)>2){const b=drawer.getBoundingClientRect();clampEd(drawer,b.left,b.top,b.width,b.height);saveEdPos(drawer)}edSize=null});
+  drawer.addEventListener("dblclick",e=>{if(!drawer.classList.contains("float")||!e.target.closest(".dr-h")||e.target.closest("button"))return;
+    try{localStorage.removeItem("spine.edpos")}catch(err){}placeBeside(drawer)});
+  if(!window.__spineEdResize){window.__spineEdResize=true;addEventListener("resize",()=>{const d=root&&root.querySelector(".drawer");if(!d||d.hidden)return;
+    if(d.classList.contains("float")!==(canFloat()&&edMode()==="float"))applyFloat(d,true);
+    else if(d.classList.contains("float")){const b=d.getBoundingClientRect();clampEd(d,b.left,b.top,b.width,b.height)}})}
   drawer.addEventListener("change",e=>{if(e.target.id==="d-dur"){const f=find(openId);if(f){e.target.value=fmtDur(f.s.dur);e.target.classList.remove("bad")}}});
   /* Enter on a one-line field moves to the next field, like a phone form. */
   drawer.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.isComposing)return;const nx={"d-title":"#d-summary","d-location":"#d-dur"}[e.target.id];
