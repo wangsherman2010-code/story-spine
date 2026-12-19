@@ -301,10 +301,10 @@ function mediaHTML(s){
 <div class="mlist"><div class="mh"><span>Audio</span><button class="btn sm" data-act="add-item" data-list="audio">+ Audio</button></div>${s.audio.map((it,i)=>itemRow("audio",it,i)).join("")||'<p class="empty">No audio listed yet.</p>'}</div>
 <div class="mlist"><div class="mh"><span>Voice-over</span><span class="vo-slot">${voMeta(s)}</span></div><textarea id="d-vo" data-f="vo" rows="3" class="vo auto" placeholder="VO script for this scene">${esc(s.vo)}</textarea></div></div>`}
 /* On a PC the full editor floats beside the scene it edits: drag it by its top bar, resize it from the corner.
-   It remembers where you put it (double-click the top bar to send it back beside the scene). Pin docks it to the right edge.
+   It opens beside the spot you clicked and remembers its size (double-click the top bar to send it back beside the scene). Pin docks it to the right edge.
    Phones and narrow windows keep the side panel. */
 const ED_MIN_W=340,ED_MIN_H=320;
-function edMode(){try{return localStorage.getItem("spine.edmode")==="dock"?"dock":"float"}catch(e){return "float"}}
+function edMode(){try{return localStorage.getItem("spine.editor")==="dock"?"dock":"float"}catch(e){return "float"}}
 function canFloat(){return !TOUCH&&window.innerWidth>=900}
 function edPos(){try{const p=JSON.parse(localStorage.getItem("spine.edpos")||"null");return p&&isFinite(p.x)&&isFinite(p.y)?p:null}catch(e){return null}}
 function saveEdPos(d){const r=d.getBoundingClientRect();try{localStorage.setItem("spine.edpos",JSON.stringify({x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}))}catch(e){}}
@@ -312,16 +312,24 @@ function clampEd(d,x,y,w,h){const W=window.innerWidth,H=window.innerHeight;
   w=Math.min(Math.max(ED_MIN_W,w),W-24);h=Math.min(Math.max(ED_MIN_H,h),H-24);
   x=Math.min(Math.max(12,x),W-w-12);y=Math.min(Math.max(12,y),H-h-12);
   Object.assign(d.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"})}
-function placeBeside(d){const W=window.innerWidth,H=window.innerHeight,w=Math.min(440,W-24),h=Math.min(680,H-24);
-  const c=root.querySelector(`.card[data-scene="${openId}"]`),r=c?c.getBoundingClientRect():null;let x=W-w-12,y=Math.round((H-h)/2);
-  if(r){if(r.right+16+w<=W-12)x=r.right+16;else if(r.left-16-w>=12)x=r.left-16-w;else x=W-w-12;y=r.top-48}
+/* Open next to what was clicked: right of the card's buttons in List, beside the card on the Wall, else at the pointer. */
+let edAt=null;
+document.addEventListener("pointerdown",e=>{const t=e.target;if(t.closest&&!t.closest(".drawer"))edAt={x:e.clientX,y:e.clientY,card:!!t.closest(".card"),t:Date.now()}},true);
+function placeBeside(d,size){const W=window.innerWidth,H=window.innerHeight,w=Math.min(size&&size.w||440,W-24),h=Math.min(size&&size.h||680,H-24);
+  const c=root.querySelector(`.card[data-scene="${openId}"]`),r=c&&c.offsetParent?c.getBoundingClientRect():null,seen=r&&r.bottom>60&&r.top<H&&r.right>0&&r.left<W;
+  const pt=edAt&&!edAt.card&&Date.now()-edAt.t<1500?edAt:null,b=seen&&c.querySelector(".lv-acts .btn:last-child");
+  const beside=(l,rt)=>rt+16+w<=W-12?rt+16:l-16-w>=12?l-16-w:W-w-12;let x=W-w-12,y=Math.round((H-h)/2);
+  if(seen&&view!=="list"){x=beside(r.left,r.right);y=r.top-48}
+  else if(pt){x=beside(pt.x,pt.x);y=pt.y-48}
+  else if(b){const k=b.getBoundingClientRect();x=Math.min(k.right+16,W-w-12);y=r.top}
+  else if(seen){x=Math.min(r.left+W*.35,W-w-12);y=r.top}
   clampEd(d,x,y,w,h)}
 function applyFloat(d,justOpened){
   const fl=canFloat()&&edMode()==="float";d.classList.toggle("float",fl);
   const pin=d.querySelector('[data-act="pin"]');if(pin){pin.hidden=!canFloat();pin.textContent=fl?"Pin to right":"Float";pin.title=fl?"Dock the editor to the right edge":"Let the editor float beside the scene"}
   if(!fl){d.removeAttribute("style");d.style.setProperty("--c",layout().scenes.get(openId)?.color||"var(--ink)");return}
   if(!justOpened)return;
-  const p=edPos();if(p)clampEd(d,p.x,p.y,p.w||440,p.h||640);else placeBeside(d)}
+  placeBeside(d,edPos())}   /* only the size is remembered */
 function renderDrawer(focusSel){
   const d=q(".drawer");const f=openId&&find(openId);
   if(!f){openId=null;d.hidden=true;d.innerHTML="";return}
@@ -371,7 +379,9 @@ function step(from,to){if(!hist||!hist[from].length||lifting())return;
   S=normalize(JSON.parse(hist.last));S.updatedAt=Date.now();query="";
   openId=was&&find(was)?was:null;if(was&&!openId)popHist();
   const at=whatChanged(old,S);if(at)at.open.forEach(id=>fold.f.delete(id));saveFold();
-  renderShell();q(".board-wrap").scrollLeft=x;window.scrollTo({top:y,behavior:"instant"});
+  const od=q(".drawer"),er=!od.hidden&&od.classList.contains("float")?od.getBoundingClientRect():null;
+  renderShell();if(er&&openId&&q(".drawer").classList.contains("float"))clampEd(q(".drawer"),er.left,er.top,er.width,er.height);
+  q(".board-wrap").scrollLeft=x;window.scrollTo({top:y,behavior:"instant"});
   if(fk){const f=root.querySelector(fk);if(f){f.focus({preventScroll:true});try{f.setSelectionRange(f.value.length,f.value.length)}catch(e){}}}
   if(at){const n=root.querySelector(at.sel);if(n){const r=n.getBoundingClientRect();if(r.top<70||r.top>window.innerHeight-90||r.left<0||r.left>window.innerWidth-60)n.scrollIntoView({block:"center",inline:"center",behavior:"instant"});
     n.classList.add("undone");setTimeout(()=>n.classList.remove("undone"),1600)}}
@@ -517,7 +527,7 @@ function onClick(e){
   else if(act==="del-scene")arm(a,()=>{deleteScene(openId)});
   else if(act==="move")moveStep(+a.dataset.dir);
   else if(act==="close")closeDrawer();
-  else if(act==="pin"){try{localStorage.setItem("spine.edmode",edMode()==="float"?"dock":"float")}catch(err){}applyFloat(q(".drawer"),true)}
+  else if(act==="pin"){try{localStorage.setItem("spine.editor",edMode()==="float"?"dock":"float")}catch(err){}applyFloat(q(".drawer"),true)}
   else if(act==="media-on"){S.media=true;q("#f-media").checked=true;changed(true)}
   else if(act==="add-item"){const f=find(openId),list=a.dataset.list,it={id:uid(),type:list==="footage"?FT[1]:AT[0],desc:"",ref:""};f.s[list].push(it);changed();renderBoard();renderDrawer(`#${list}-d-${it.id}`)}
   else if(act==="del-item"){const row=a.closest(".mi"),f=find(openId);f.s[row.dataset.list].splice(+row.dataset.i,1);changed();renderBoard();renderDrawer()}
